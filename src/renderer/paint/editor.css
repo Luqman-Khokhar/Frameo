@@ -17,5 +17,5 @@
 #cv{display:block;touch-action:none;cursor:crosshair;background:var(--surface)}
 #cv.t-text{cursor:text}
 #cv.t-eraser{cursor:cell}
-#tx{position:absolute;margin:0;padding:0;border:1px dashed var(--focus);background:transparent;resize:none;overflow:hidden;line-height:1.25;font-weight:600;font-family:Inter,Ubuntu,system-ui,sans-serif;min-width:4ch;field-sizing:content;white-space:pre;outline:none;user-select:text}
+#tx{position:absolute;margin:0;padding:0;border:1px dashed var(--focus);background:transparent;resize:none;overflow:hidden;line-height:1.25;font-weight:600;font-family:system-ui,Ubuntu,sans-serif;min-width:4ch;field-sizing:content;white-space:pre;outline:none;user-select:text}
 @media (prefers-reduced-motion:no-preference){.ic{transition:background .12s,color .12s}}

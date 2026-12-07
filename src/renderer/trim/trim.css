@@ -26,7 +26,7 @@
 .rr .fld{flex:none;width:122px;height:30px}
 .rr .fld input{font-size:12.5px}
 #foot{flex:none;min-height:18px;font-size:12px;color:var(--muted)}#foot.err{color:var(--danger)}
-#ov{position:fixed;inset:0;background:rgba(34,35,30,.45);display:grid;place-items:center;padding:var(--s4)}
+#ov{position:fixed;inset:0;background:rgba(20,20,18,.5);display:grid;place-items:center;padding:var(--s4)}
 #ov .pv{max-width:440px}
 .acc{display:flex;align-items:center;gap:var(--s2)}
 @media (prefers-reduced-motion:reduce){.bar i{transition:none}}
