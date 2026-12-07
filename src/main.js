@@ -171,7 +171,8 @@ const errInfo = (e) => {
   return { error: save ? 'save' : 'capture', message: m };
 };
 
-async function doScreenshot(rect) {
+/* quiet: touchpad tap. The window stays away; the path goes to the clipboard and the tray icon shows a green dot. */
+async function doScreenshot(rect, quiet = false) {
   const b = blocked(); if (b) return { error: b };
   busy = true;
   const st = settings.load();
@@ -182,11 +183,12 @@ async function doScreenshot(rect) {
     fs.mkdirSync(st.saveDir, { recursive: true });
     const r = await capture.screenshot({ rect: rect || scr().rect, dir: st.saveDir, fmt: st.img, base: rec.active ? recBase : null });
     const item = await itemFor(r.path);
-    if (!rec.active) { showMain(); toMain('captured', item); if (st.editAfterShot) openEditor(item.path); } else shotFeedback(true); // no notification while recording: the shell would draw it into the video
+    if (quiet) { clipboard.writeText(shellPath(item.path)); if (rec.active) shotFeedback(true); else { traySaved(); toMain('recents-changed'); if (wasVisible) showMain(); } }
+    else if (!rec.active) { showMain(); toMain('captured', item); if (st.editAfterShot) openEditor(item.path); } else shotFeedback(true); // no notification while recording: the shell would draw it into the video
     return { item };
   } catch (e) {
     const info = errInfo(e);
-    if (rec.active) shotFeedback(false); else { showMain(); toMain('capture-error', info); }
+    if (rec.active) shotFeedback(false); else if (quiet) { notify('Screenshot failed', info.message || 'Could not save the screenshot.'); if (wasVisible) showMain(); } else { showMain(); toMain('capture-error', info); }
     return info;
   } finally { busy = false; if (!rec.active) { editor.restore(); trimmer.restore(); } }
 }
@@ -259,7 +261,15 @@ async function stopRecordingNow() {
 }
 
 /* ---------------- tray + shortcuts ---------------- */
+let savedT = null;
+function traySaved() {
+  if (!tray) return;
+  clearTimeout(savedT); trayFlash = Date.now() + 4000;
+  tray.setImage(nativeImage.createFromPath(asset('tray-saved.png')).resize({ width: 22, height: 22 })); updateTray();
+  savedT = setTimeout(() => { if (!rec.active) setTray(false); }, 4000);
+}
 function setTray(recording) {
+  clearTimeout(savedT);
   if (!tray) return;
   tray.setImage(nativeImage.createFromPath(asset(recording ? 'tray-rec.png' : 'tray.png')).resize({ width: 22, height: 22 }));
   updateTray();
@@ -273,6 +283,7 @@ function updateTray() {
       { label: rec.paused ? 'Resume' : 'Pause', accelerator: k.pause, registerAccelerator: false, click: pauseResume },
       { label: 'Stop recording', accelerator: k.rec, registerAccelerator: false, click: stopRecording });
   } else {
+    if (Date.now() < trayFlash) items.push({ label: 'Screenshot saved · path copied', enabled: false });
     items.push({ label: 'Capture screen', accelerator: k.shotFull, registerAccelerator: false, click: () => doScreenshot(null) },
       { label: 'Capture region…', accelerator: k.shotRegion, registerAccelerator: false, click: regionScreenshot },
       { label: 'Record screen', accelerator: k.rec, registerAccelerator: false, click: () => startRecording(null) });
@@ -296,7 +307,7 @@ function registerKeys() {
 function setupGestures() {
   const n = settings.load().tapShot;
   if (!n) { gestures.stop(); env.gesture = 'off'; return; }
-  env.gesture = gestures.start(n, () => { if (!busy) doScreenshot(null); });
+  env.gesture = gestures.start(n, () => { if (!busy) doScreenshot(null, true); });
 }
 function setAutostart(on) {
   const dir = path.join(os.homedir(), '.config', 'autostart'); const f = path.join(dir, 'frameo.desktop');
