@@ -8,7 +8,7 @@ const DEFAULTS = {
   compressDir: path.join(os.homedir(), 'Downloads'),
   screen: 'primary', // 'primary' | 'all' | a display id (see displays.js)
   theme: 'light', img: 'png', vid: 'mp4', quality: 'High', fps: 30,
-  dim: 42, cd: 3, editAfterShot: false, badge: true, ratios: true, launch: false, tray: true,
+  dim: 42, cd: 3, editAfterShot: false, badge: true, ratios: true, launch: false, tray: true, tapShot: 4,
   shot: { w: 1280, h: 720 }, rec: { w: 1280, h: 720 },
   audio: { sys: true, mic: false, spk: false },
   mic: '', sink: '',
@@ -31,6 +31,7 @@ const SCHEMA = {
   screen: (v) => { const s = typeof v === 'number' ? String(v) : v; return typeof s === 'string' && /^(primary|all|\d{1,18})$/.test(s) ? s : undefined; },
   theme: oneOf(['light', 'dark']), img: oneOf(['png', 'jpg', 'webp']), vid: oneOf(['mp4', 'webm']), quality: oneOf(['Low', 'Medium', 'High']),
   fps: (v) => num(v, 5, 60), dim: (v) => num(v, 0, 100), cd: (v) => num(v, 0, 10),
+  tapShot: (v) => ([0, 3, 4].includes(v) ? v : undefined),
   editAfterShot: bool, badge: bool, ratios: bool, launch: bool, tray: bool,
   shot: dims, rec: dims,
   audio: (v) => { if (!v || typeof v !== 'object') return undefined; const o = {}; for (const k of ['sys', 'mic', 'spk']) if (typeof v[k] === 'boolean') o[k] = v[k]; return Object.keys(o).length ? o : undefined; },

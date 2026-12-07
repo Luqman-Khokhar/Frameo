@@ -10,6 +10,7 @@ const editor = require('./editor');
 const trimmer = require('./trimmer');
 const live = require('./live');
 const displays = require('./displays');
+const gestures = require('./gestures');
 
 app.setName('frameo');
 app.commandLine.appendSwitch('class', 'frameo');
@@ -291,6 +292,12 @@ function registerKeys() {
   reg(k.paint, paintToggle, 'paint');
   return failed;
 }
+/* N-finger touchpad tap = full screenshot. env.gesture: 'ok' | 'off' | 'none' (no touchpad) | 'denied' (not in the input group). */
+function setupGestures() {
+  const n = settings.load().tapShot;
+  if (!n) { gestures.stop(); env.gesture = 'off'; return; }
+  env.gesture = gestures.start(n, () => { if (!busy) doScreenshot(null); });
+}
 function setAutostart(on) {
   const dir = path.join(os.homedir(), '.config', 'autostart'); const f = path.join(dir, 'frameo.desktop');
   if (!on) { fs.rmSync(f, { force: true }); return; }
@@ -308,9 +315,10 @@ handle('state', async () => {
 handle('settings:save', (_e, patch) => {
   const before = settings.load(); const after = settings.save(patch);
   if (after.launch !== before.launch) setAutostart(after.launch);
+  if (after.tapShot !== before.tapShot) setupGestures();
   let failed = [];
   if (patch && patch.keys) { failed = registerKeys(); updateTray(); }
-  return { settings: after, failedKeys: failed };
+  return { settings: after, failedKeys: failed, gesture: env.gesture };
 });
 handle('region:pick', async (_e, init) => {
   const st = settings.load();
@@ -422,7 +430,7 @@ app.whenReady().then(async () => {
   env = { ...env, ...(await system.probe()) };
   tray = new Tray(nativeImage.createFromPath(asset('tray.png')).resize({ width: 22, height: 22 }));
   tray.on('click', showMain); updateTray();
-  registerKeys();
+  registerKeys(); setupGestures();
   for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, () => toMain('displays', scr().list)); // plug/unplug: the Screen picker updates, a vanished choice falls back to primary
   if (!process.argv.includes('--hidden')) createMain();
 });
@@ -435,6 +443,6 @@ app.on('before-quit', (e) => {
   trimmer.cancel();
   if (rec.active && !quitStopped) { e.preventDefault(); quitStopped = true; stopRecording().finally(() => app.quit()); }
 });
-app.on('will-quit', () => { rec.kill(); globalShortcut.unregisterAll(); if (recBase) fs.rmSync(recBase, { force: true }); capture.cleanupTmp(); });
+app.on('will-quit', () => { gestures.stop(); rec.kill(); globalShortcut.unregisterAll(); if (recBase) fs.rmSync(recBase, { force: true }); capture.cleanupTmp(); });
 
 module.exports = { paintToggle, itemPath, videoPath, doScreenshot, startRecording, pauseResume, stopRecording, regionScreenshot, rec, getMain: () => mainWin, getToolbar: () => toolbarWin, getMode: () => recMode };

@@ -8,6 +8,7 @@ node test/settings.js
 node test/geometry.js
 node test/compress.js
 node test/videocut.js
+node test/gestures.js
 [ "$X" = "skip" ] && exit 0
 UD=$(mktemp -d); OUT=$(mktemp -d); trap 'rm -rf "$UD" "$OUT"' EXIT
 $X $E test/ipc.js --hidden 2>&1 | grep '^\[ipc\]' | tee /dev/stderr | grep -q 'ALL PASS'

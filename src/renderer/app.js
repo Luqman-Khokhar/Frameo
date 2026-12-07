@@ -133,6 +133,11 @@ function mainHtml() {
 /* ---------- settings ---------- */
 function segs(list, cur, act, attr) { return `<div class="segwrap">${list.map((v) => `<button class="seg2 tn ${String(cur) === String(v[1] ?? v) ? 'on' : ''}" data-act="${act}" data-k="${attr}" data-v="${v[1] ?? v}">${v[0] ?? v}</button>`).join('')}</div>`; }
 const tog = (label, sub, k) => `<div class="line"><div><div class="t">${label}</div><div class="sub">${sub}</div></div><button class="sw ${S.st[k] ? 'on' : ''}" data-act="toggle" data-k="${k}" aria-label="${label}"></button></div>`;
+function tapHtml() {
+  const g = S.env && S.env.gesture, n = S.st.tapShot;
+  const sub = !n ? 'Tap the touchpad with several fingers to capture the full screen' : g === 'denied' ? 'Needs touchpad access: run <span class="kbd">sudo usermod -aG input $USER</span>, then sign out and back in' : g === 'none' ? 'No multi-finger touchpad found on this computer' : n === 3 ? 'Also a middle-click (paste) on most touchpads' : 'Tap with four fingers anywhere on the touchpad';
+  return `<div class="line"><div><div class="t">Touchpad tap: full screenshot</div><div class="sub">${sub}</div></div>${segs([['Off', 0], ['3 fingers', 3], ['4 fingers', 4]], n, 'set', 'tapShot')}</div>`;
+}
 function settingsHtml() {
   const tabs = [['general', 'General'], ['capture', 'Capture'], ['audio', 'Audio'], ['keys', 'Shortcuts']];
   const st = S.st; let body = '';
@@ -154,7 +159,7 @@ function settingsHtml() {
   }
   if (S.tab === 'keys') {
     const rows = [['shotFull', 'Capture full screen'], ['shotRegion', 'Capture region'], ['rec', 'Start / stop recording'], ['pause', 'Pause / resume'], ['paint', 'Draw on screen while recording']];
-    body = `<div class="grp rows"><span class="sh">Global shortcuts</span>${rows.map(([id, l]) => `<div class="line ${S.editKey === id ? 'editing' : ''}"><span class="t">${l}</span><div class="row">${S.editKey === id ? `<span class="kbd ph" aria-live="polite">Press keys…</span><button class="ghost" data-act="key-cancel">Cancel</button>` : `<span style="display:flex;gap:4px">${st.keys[id].split('+').map((x) => `<span class="kbd">${x === 'Control' ? 'Ctrl' : x}</span>`).join('')}</span><button class="ghost" data-act="key-edit" data-id="${id}">Change</button>`}</div></div>`).join('')}<div class="note" style="margin-top:10px" id="keyNote" role="status">${S.editKey ? 'Press the new combination. Esc cancels.' : 'Shortcuts work when Frameo is in the tray, including during a recording.'}</div></div>`;
+    body = `<div class="grp rows"><span class="sh">Global shortcuts</span>${rows.map(([id, l]) => `<div class="line ${S.editKey === id ? 'editing' : ''}"><span class="t">${l}</span><div class="row">${S.editKey === id ? `<span class="kbd ph" aria-live="polite">Press keys…</span><button class="ghost" data-act="key-cancel">Cancel</button>` : `<span style="display:flex;gap:4px">${st.keys[id].split('+').map((x) => `<span class="kbd">${x === 'Control' ? 'Ctrl' : x}</span>`).join('')}</span><button class="ghost" data-act="key-edit" data-id="${id}">Change</button>`}</div></div>`).join('')}${tapHtml()}<div class="note" style="margin-top:10px" id="keyNote" role="status">${S.editKey ? 'Press the new combination. Esc cancels.' : 'Shortcuts work when Frameo is in the tray, including during a recording.'}</div></div>`;
   }
   body = body.replace(/<div class="grp">/g, '<div class="grp rows">');
   return `<div class="settings"><div class="shead"><button class="ic" data-act="back" aria-label="Back">${ico('back', 18)}</button><span class="disp">Settings</span></div><div class="modes">${tabs.map(([id, l]) => `<button class="seg ${S.tab === id ? 'on' : ''}" data-act="tab" data-t="${id}">${l}</button>`).join('')}</div><div class="sbody">${body}</div></div>`;
@@ -212,7 +217,7 @@ async function saveAs() {
   } finally { saving = false; }
 }
 async function refreshRecents() { S.recents = await api.recents(); }
-async function save(patch) { const r = await api.saveSettings(patch); S.st = r.settings; return r; }
+async function save(patch) { const r = await api.saveSettings(patch); S.st = r.settings; if (r.gesture && S.env) S.env.gesture = r.gesture; return r; }
 function handleResult(r, kind) {
   S.busy = false;
   if (!r) return render();
