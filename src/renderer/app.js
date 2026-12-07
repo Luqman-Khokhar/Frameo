@@ -33,6 +33,7 @@ const P = {
   swap: '<path d="M4 8h11l-3-3M16 12H5l3 3"/>',
   shrink: '<path d="M4 8h4V4M16 8h-4V4M4 12h4v4M16 12h-4v4"/>',
   edit: '<path d="M4 16l1-4 8.5-8.5a1.4 1.4 0 0 1 2 0l1 1a1.4 1.4 0 0 1 0 2L8 15z"/>',
+  save: '<path d="M10 3.5v9M6.5 9l3.5 3.5L13.5 9M4 13.5v1.5a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5v-1.5"/>',
   scissors: '<circle cx="5.5" cy="5.5" r="2.2"/><circle cx="5.5" cy="14.5" r="2.2"/><path d="M7.4 6.7L17 13.5M7.4 13.3L17 6.5"/>'
 };
 const ico = (n, s = 17, extra = '') => `<svg viewBox="0 0 20 20" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${P[n]}</svg>`;
@@ -132,6 +133,11 @@ function mainHtml() {
 /* ---------- settings ---------- */
 function segs(list, cur, act, attr) { return `<div class="segwrap">${list.map((v) => `<button class="seg2 tn ${String(cur) === String(v[1] ?? v) ? 'on' : ''}" data-act="${act}" data-k="${attr}" data-v="${v[1] ?? v}">${v[0] ?? v}</button>`).join('')}</div>`; }
 const tog = (label, sub, k) => `<div class="line"><div><div class="t">${label}</div><div class="sub">${sub}</div></div><button class="sw ${S.st[k] ? 'on' : ''}" data-act="toggle" data-k="${k}" aria-label="${label}"></button></div>`;
+function tapHtml() {
+  const g = S.env && S.env.gesture, n = S.st.tapShot;
+  const sub = !n ? 'Tap the touchpad with several fingers to capture the full screen' : g === 'denied' ? 'Needs touchpad access: run <span class="kbd">sudo usermod -aG input $USER</span>, then sign out and back in' : g === 'none' ? 'No multi-finger touchpad found on this computer' : n === 3 ? 'Also a middle-click (paste) on most touchpads' : 'Tap with four fingers anywhere on the touchpad';
+  return `<div class="line"><div><div class="t">Touchpad tap: full screenshot</div><div class="sub">${sub}</div></div>${segs([['Off', 0], ['3 fingers', 3], ['4 fingers', 4]], n, 'set', 'tapShot')}</div>`;
+}
 function settingsHtml() {
   const tabs = [['general', 'General'], ['capture', 'Capture'], ['audio', 'Audio'], ['keys', 'Shortcuts']];
   const st = S.st; let body = '';
@@ -153,7 +159,7 @@ function settingsHtml() {
   }
   if (S.tab === 'keys') {
     const rows = [['shotFull', 'Capture full screen'], ['shotRegion', 'Capture region'], ['rec', 'Start / stop recording'], ['pause', 'Pause / resume'], ['paint', 'Draw on screen while recording']];
-    body = `<div class="grp rows"><span class="sh">Global shortcuts</span>${rows.map(([id, l]) => `<div class="line ${S.editKey === id ? 'editing' : ''}"><span class="t">${l}</span><div class="row">${S.editKey === id ? `<span class="kbd ph" aria-live="polite">Press keys…</span><button class="ghost" data-act="key-cancel">Cancel</button>` : `<span style="display:flex;gap:4px">${st.keys[id].split('+').map((x) => `<span class="kbd">${x === 'Control' ? 'Ctrl' : x}</span>`).join('')}</span><button class="ghost" data-act="key-edit" data-id="${id}">Change</button>`}</div></div>`).join('')}<div class="note" style="margin-top:10px" id="keyNote" role="status">${S.editKey ? 'Press the new combination. Esc cancels.' : 'Shortcuts work when Frameo is in the tray, including during a recording.'}</div></div>`;
+    body = `<div class="grp rows"><span class="sh">Global shortcuts</span>${rows.map(([id, l]) => `<div class="line ${S.editKey === id ? 'editing' : ''}"><span class="t">${l}</span><div class="row">${S.editKey === id ? `<span class="kbd ph" aria-live="polite">Press keys…</span><button class="ghost" data-act="key-cancel">Cancel</button>` : `<span style="display:flex;gap:4px">${st.keys[id].split('+').map((x) => `<span class="kbd">${x === 'Control' ? 'Ctrl' : x}</span>`).join('')}</span><button class="ghost" data-act="key-edit" data-id="${id}">Change</button>`}</div></div>`).join('')}${tapHtml()}<div class="note" style="margin-top:10px" id="keyNote" role="status">${S.editKey ? 'Press the new combination. Esc cancels.' : 'Shortcuts work when Frameo is in the tray, including during a recording.'}</div></div>`;
   }
   body = body.replace(/<div class="grp">/g, '<div class="grp rows">');
   return `<div class="settings"><div class="shead"><button class="ic" data-act="back" aria-label="Back">${ico('back', 18)}</button><span class="disp">Settings</span></div><div class="modes">${tabs.map(([id, l]) => `<button class="seg ${S.tab === id ? 'on' : ''}" data-act="tab" data-t="${id}">${l}</button>`).join('')}</div><div class="sbody">${body}</div></div>`;
@@ -178,11 +184,11 @@ function render() {
 function renderPreview() {
   const el = $('#preview'), it = S.preview; el.hidden = !it; if (!it) { el.innerHTML = ''; return; }
   const url = 'file://' + encodeURI(it.path).replace(/#/g, '%23');
-  el.innerHTML = `<div class="pv"><div class="pvh"><div class="n">${esc(it.name)}</div><button class="ic" data-act="pv-close" aria-label="Close preview">${ico('x', 16)}</button></div>
+  el.innerHTML = `<div class="pv"><div class="pvh"><div class="n">${esc(it.name)}</div><button class="ic" data-act="pv-save" aria-label="Save as (Ctrl+S)" title="Save as… (Ctrl+S)">${ico('save', 16)}</button><button class="ic" data-act="pv-close" aria-label="Close preview">${ico('x', 16)}</button></div>
   <div class="pvm">${it.kind === 'rec' ? `<video src="${url}" controls preload="metadata"></video>` : `<img src="${url}" alt="">`}</div>
   <div class="pvi sub"><span class="tn">${it.kind === 'rec' ? 'Recording · ' + fmtDur(it.dur) : 'Screenshot'} · ${fmtSize(it.bytes)}</span><span>${ico('shield', 14)}Frameo’s controls aren’t in this capture</span></div>
   ${it.kind === 'rec' ? `<div class="pvc" id="pvCmp" aria-live="polite"><span class="sub">Checking size options…</span></div>` : ''}
-  <div class="pva"><button class="ghost dng" data-act="pv-del">${ico('trash', 15)}Delete</button><button class="ghost" data-act="pv-reveal">${ico('folder', 15)}Reveal in folder</button>${it.kind === 'shot' ? `<button class="ghost" data-act="pv-edit">${ico('edit', 15)}Annotate</button><button class="ghost" data-act="pv-copy">${ico('copy', 15)}Copy</button>` : `<button class="ghost" data-act="pv-open">${ico('open', 15)}Open in player</button><button class="ghost" data-act="pv-trim">${ico('scissors', 15)}Trim</button><button class="ghost" data-act="pv-cmp">${ico('shrink', 15)}Compress</button>`}<span class="grow"></span><button class="solid" data-act="pv-close">Done</button></div></div>`;
+  <div class="pva"><button class="ghost dng" data-act="pv-del">${ico('trash', 15)}Delete</button><button class="ghost" data-act="pv-reveal">${ico('folder', 15)}Reveal in folder</button>${it.kind === 'shot' ? `<button class="ghost" data-act="pv-edit">${ico('edit', 15)}Annotate</button><button class="ghost" data-act="pv-copy">${ico('copy', 15)}Copy</button><button class="ghost" data-act="pv-path">${ico('copy', 15)}Copy path</button>` : `<button class="ghost" data-act="pv-open">${ico('open', 15)}Open in player</button><button class="ghost" data-act="pv-trim">${ico('scissors', 15)}Trim</button><button class="ghost" data-act="pv-cmp">${ico('shrink', 15)}Compress</button><button class="ghost" data-act="pv-path">${ico('copy', 15)}Copy path</button>`}<span class="grow"></span><button class="solid" data-act="pv-close">Done</button></div></div>`;
   if (it.kind === 'rec') loadCmpHint(it);
 }
 /* Real size estimates for the recording in the preview: one-click Medium / Low. */
@@ -202,8 +208,16 @@ let toastT;
 function toast(msg) { const t = $('#toast'); t.innerHTML = `<svg viewBox="0 0 20 20" width="15" height="15" fill="none" style="stroke:var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>${esc(msg)}`; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 2200); }
 
 /* ---------- actions ---------- */
+let saving = false;
+async function saveAs() {
+  if (saving || !S.preview) return; saving = true;
+  try {
+    const r = await api.saveAs(S.preview.path); if (!r) return;
+    toast(r.error ? (r.error === 'save' ? 'Couldn’t save there. Pick another folder' : 'Can’t find this file') : (S.preview && S.preview.kind === 'rec' ? 'Recording' : 'Screenshot') + ' saved · path copied');
+  } finally { saving = false; }
+}
 async function refreshRecents() { S.recents = await api.recents(); }
-async function save(patch) { const r = await api.saveSettings(patch); S.st = r.settings; return r; }
+async function save(patch) { const r = await api.saveSettings(patch); S.st = r.settings; if (r.gesture && S.env) S.env.gesture = r.gesture; return r; }
 function handleResult(r, kind) {
   S.busy = false;
   if (!r) return render();
@@ -267,6 +281,8 @@ document.addEventListener('click', async (e) => {
     case 'pv-open': return api.open(S.preview.path);
     case 'pv-edit': { const r = await api.annotate(S.preview.path); if (r && r.error) toast(r.error === 'recording' ? 'Stop recording first' : 'Can’t open this file'); return; }
     case 'pv-copy': await api.copy(S.preview.path); return toast('Copied to clipboard');
+    case 'pv-save': return saveAs();
+    case 'pv-path': return toast(await api.copyPath(S.preview.path) ? 'File path copied' : 'Can’t find this file');
     case 'pv-del': if (await api.del(S.preview.path)) { S.preview = null; await refreshRecents(); render(); toast('Moved to Trash'); } return;
     case 'fix-save': S.banner = null; S.view = 'settings'; S.tab = 'general'; return render();
     case 'dismiss': S.banner = null; return render();
@@ -293,6 +309,7 @@ document.addEventListener('click', async (e) => {
 document.addEventListener('keydown', async (e) => {
   if (e.key === 'Escape' && S.cmp && S.cmp.state !== 'running') { S.cmp = null; return renderCompress(); }
   if (e.key === 'Escape' && S.preview) { S.preview = null; return renderPreview(); }
+  if (S.preview && !S.editKey && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); return saveAs(); }
   if (!S.editKey) return;
   e.preventDefault();
   if (e.key === 'Escape') { S.editKey = null; return render(); }

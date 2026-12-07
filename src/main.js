@@ -10,6 +10,7 @@ const editor = require('./editor');
 const trimmer = require('./trimmer');
 const live = require('./live');
 const displays = require('./displays');
+const gestures = require('./gestures');
 
 app.setName('frameo');
 app.commandLine.appendSwitch('class', 'frameo');
@@ -170,7 +171,8 @@ const errInfo = (e) => {
   return { error: save ? 'save' : 'capture', message: m };
 };
 
-async function doScreenshot(rect) {
+/* quiet: touchpad tap. The window stays away; the path goes to the clipboard and the tray icon shows a green dot. */
+async function doScreenshot(rect, quiet = false) {
   const b = blocked(); if (b) return { error: b };
   busy = true;
   const st = settings.load();
@@ -181,11 +183,12 @@ async function doScreenshot(rect) {
     fs.mkdirSync(st.saveDir, { recursive: true });
     const r = await capture.screenshot({ rect: rect || scr().rect, dir: st.saveDir, fmt: st.img, base: rec.active ? recBase : null });
     const item = await itemFor(r.path);
-    if (!rec.active) { showMain(); toMain('captured', item); if (st.editAfterShot) openEditor(item.path); } else shotFeedback(true); // no notification while recording: the shell would draw it into the video
+    if (quiet) { clipboard.writeText(shellPath(item.path)); if (rec.active) shotFeedback(true); else { traySaved(); toMain('recents-changed'); if (wasVisible) showMain(); } }
+    else if (!rec.active) { showMain(); toMain('captured', item); if (st.editAfterShot) openEditor(item.path); } else shotFeedback(true); // no notification while recording: the shell would draw it into the video
     return { item };
   } catch (e) {
     const info = errInfo(e);
-    if (rec.active) shotFeedback(false); else { showMain(); toMain('capture-error', info); }
+    if (rec.active) shotFeedback(false); else if (quiet) { notify('Screenshot failed', info.message || 'Could not save the screenshot.'); if (wasVisible) showMain(); } else { showMain(); toMain('capture-error', info); }
     return info;
   } finally { busy = false; if (!rec.active) { editor.restore(); trimmer.restore(); } }
 }
@@ -258,7 +261,15 @@ async function stopRecordingNow() {
 }
 
 /* ---------------- tray + shortcuts ---------------- */
+let savedT = null;
+function traySaved() {
+  if (!tray) return;
+  clearTimeout(savedT); trayFlash = Date.now() + 4000;
+  tray.setImage(nativeImage.createFromPath(asset('tray-saved.png')).resize({ width: 22, height: 22 })); updateTray();
+  savedT = setTimeout(() => { if (!rec.active) setTray(false); }, 4000);
+}
 function setTray(recording) {
+  clearTimeout(savedT);
   if (!tray) return;
   tray.setImage(nativeImage.createFromPath(asset(recording ? 'tray-rec.png' : 'tray.png')).resize({ width: 22, height: 22 }));
   updateTray();
@@ -272,6 +283,7 @@ function updateTray() {
       { label: rec.paused ? 'Resume' : 'Pause', accelerator: k.pause, registerAccelerator: false, click: pauseResume },
       { label: 'Stop recording', accelerator: k.rec, registerAccelerator: false, click: stopRecording });
   } else {
+    if (Date.now() < trayFlash) items.push({ label: 'Screenshot saved · path copied', enabled: false });
     items.push({ label: 'Capture screen', accelerator: k.shotFull, registerAccelerator: false, click: () => doScreenshot(null) },
       { label: 'Capture region…', accelerator: k.shotRegion, registerAccelerator: false, click: regionScreenshot },
       { label: 'Record screen', accelerator: k.rec, registerAccelerator: false, click: () => startRecording(null) });
@@ -291,6 +303,12 @@ function registerKeys() {
   reg(k.paint, paintToggle, 'paint');
   return failed;
 }
+/* N-finger touchpad tap = full screenshot. env.gesture: 'ok' | 'off' | 'none' (no touchpad) | 'denied' (not in the input group). */
+function setupGestures() {
+  const n = settings.load().tapShot;
+  if (!n) { gestures.stop(); env.gesture = 'off'; return; }
+  env.gesture = gestures.start(n, () => { if (!busy) doScreenshot(null, true); });
+}
 function setAutostart(on) {
   const dir = path.join(os.homedir(), '.config', 'autostart'); const f = path.join(dir, 'frameo.desktop');
   if (!on) { fs.rmSync(f, { force: true }); return; }
@@ -308,9 +326,10 @@ handle('state', async () => {
 handle('settings:save', (_e, patch) => {
   const before = settings.load(); const after = settings.save(patch);
   if (after.launch !== before.launch) setAutostart(after.launch);
+  if (after.tapShot !== before.tapShot) setupGestures();
   let failed = [];
   if (patch && patch.keys) { failed = registerKeys(); updateTray(); }
-  return { settings: after, failedKeys: failed };
+  return { settings: after, failedKeys: failed, gesture: env.gesture };
 });
 handle('region:pick', async (_e, init) => {
   const st = settings.load();
@@ -336,6 +355,18 @@ handle('item:delete', async (_e, p) => { const f = itemPath(p); if (!f) return f
 handle('item:reveal', (_e, p) => { const f = itemPath(p); if (f) shell.showItemInFolder(f); });
 handle('item:open', (_e, p) => { const f = itemPath(p); return f ? shell.openPath(f) : ''; });
 handle('item:copy', (_e, p) => { const f = itemPath(p); if (!f || !/\.(png|jpg|webp)$/.test(f)) return false; clipboard.writeImage(nativeImage.createFromPath(f)); return true; });
+/* Save a copy anywhere (Ctrl+S in the preview) and put its path on the clipboard, quoted for pasting into a shell. */
+const shellPath = (p) => /^[\w@%+=:,./-]+$/.test(p) ? p : "'" + p.replace(/'/g, "'\\''") + "'";
+let saveAsDir = null;
+handle('item:saveAs', async (_e, p) => {
+  const f = itemPath(p); if (!f) return { error: 'file' };
+  const r = await dialog.showSaveDialog(mainWin, { defaultPath: path.join(saveAsDir || app.getPath('downloads'), path.basename(f)) });
+  if (r.canceled || !r.filePath) return null;
+  try { if (realOf(r.filePath) !== f) await fs.promises.copyFile(f, r.filePath); } catch (e) { return { error: 'save' }; }
+  saveAsDir = path.dirname(r.filePath); clipboard.writeText(shellPath(r.filePath));
+  return { path: r.filePath };
+});
+handle('item:copyPath', (_e, p) => { const f = itemPath(p); if (!f) return false; clipboard.writeText(shellPath(f)); return true; });
 handle('dir:choose', async (_e, start) => {
   const r = await dialog.showOpenDialog(mainWin, { properties: ['openDirectory', 'createDirectory'], defaultPath: start || settings.load().saveDir });
   return r.canceled ? null : r.filePaths[0];
@@ -410,7 +441,7 @@ app.whenReady().then(async () => {
   env = { ...env, ...(await system.probe()) };
   tray = new Tray(nativeImage.createFromPath(asset('tray.png')).resize({ width: 22, height: 22 }));
   tray.on('click', showMain); updateTray();
-  registerKeys();
+  registerKeys(); setupGestures();
   for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, () => toMain('displays', scr().list)); // plug/unplug: the Screen picker updates, a vanished choice falls back to primary
   if (!process.argv.includes('--hidden')) createMain();
 });
@@ -423,6 +454,6 @@ app.on('before-quit', (e) => {
   trimmer.cancel();
   if (rec.active && !quitStopped) { e.preventDefault(); quitStopped = true; stopRecording().finally(() => app.quit()); }
 });
-app.on('will-quit', () => { rec.kill(); globalShortcut.unregisterAll(); if (recBase) fs.rmSync(recBase, { force: true }); capture.cleanupTmp(); });
+app.on('will-quit', () => { gestures.stop(); rec.kill(); globalShortcut.unregisterAll(); if (recBase) fs.rmSync(recBase, { force: true }); capture.cleanupTmp(); });
 
 module.exports = { paintToggle, itemPath, videoPath, doScreenshot, startRecording, pauseResume, stopRecording, regionScreenshot, rec, getMain: () => mainWin, getToolbar: () => toolbarWin, getMode: () => recMode };
