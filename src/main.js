@@ -336,6 +336,18 @@ handle('item:delete', async (_e, p) => { const f = itemPath(p); if (!f) return f
 handle('item:reveal', (_e, p) => { const f = itemPath(p); if (f) shell.showItemInFolder(f); });
 handle('item:open', (_e, p) => { const f = itemPath(p); return f ? shell.openPath(f) : ''; });
 handle('item:copy', (_e, p) => { const f = itemPath(p); if (!f || !/\.(png|jpg|webp)$/.test(f)) return false; clipboard.writeImage(nativeImage.createFromPath(f)); return true; });
+/* Save a copy anywhere (Ctrl+S in the preview) and put its path on the clipboard, quoted for pasting into a shell. */
+const shellPath = (p) => /^[\w@%+=:,./-]+$/.test(p) ? p : "'" + p.replace(/'/g, "'\\''") + "'";
+let saveAsDir = null;
+handle('item:saveAs', async (_e, p) => {
+  const f = itemPath(p); if (!f) return { error: 'file' };
+  const r = await dialog.showSaveDialog(mainWin, { defaultPath: path.join(saveAsDir || app.getPath('downloads'), path.basename(f)) });
+  if (r.canceled || !r.filePath) return null;
+  try { if (realOf(r.filePath) !== f) await fs.promises.copyFile(f, r.filePath); } catch (e) { return { error: 'save' }; }
+  saveAsDir = path.dirname(r.filePath); clipboard.writeText(shellPath(r.filePath));
+  return { path: r.filePath };
+});
+handle('item:copyPath', (_e, p) => { const f = itemPath(p); if (!f) return false; clipboard.writeText(shellPath(f)); return true; });
 handle('dir:choose', async (_e, start) => {
   const r = await dialog.showOpenDialog(mainWin, { properties: ['openDirectory', 'createDirectory'], defaultPath: start || settings.load().saveDir });
   return r.canceled ? null : r.filePaths[0];
