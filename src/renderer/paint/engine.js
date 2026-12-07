@@ -2,7 +2,7 @@
    screenshot editor and (later) the live recording overlay share it. Coordinates are canvas pixels. */
 (function (g) {
   const TOOLS = ['pen', 'line', 'arrow', 'rect', 'ellipse', 'text', 'eraser'];
-  const FONT = (s) => '600 ' + s + 'px Inter, Ubuntu, system-ui, sans-serif';
+  const FONT = (s) => '600 ' + s + 'px system-ui, Ubuntu, sans-serif';
   const textSize = (o) => o.w * 4 + 12;
 
   const norm = (a, b) => ({ x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(b[0] - a[0]), h: Math.abs(b[1] - a[1]) });

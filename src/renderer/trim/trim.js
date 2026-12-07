@@ -56,7 +56,7 @@ function renderRuler() {
   const w = track.clientWidth, dpr = devicePixelRatio || 1; if (!w || !T.dur) return;
   const cs = getComputedStyle(document.body), muted = cs.getPropertyValue('--muted').trim() || '#666', line = cs.getPropertyValue('--line').trim() || '#999';
   ruler.width = Math.round(w * dpr); ruler.height = Math.round(22 * dpr); ruler.style.width = w + 'px';
-  const c = ruler.getContext('2d'); c.scale(dpr, dpr); c.clearRect(0, 0, w, 22); c.font = '11px Inter, Ubuntu, system-ui, sans-serif'; c.textBaseline = 'top';
+  const c = ruler.getContext('2d'); c.scale(dpr, dpr); c.clearRect(0, 0, w, 22); c.font = '11px system-ui, Ubuntu, sans-serif'; c.textBaseline = 'top';
   const steps = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600], step = steps.find((s) => s * pps() >= 80) || 3600;
   for (let t = 0; t <= T.dur + 1e-6; t += step) { const x = Math.round(xOf(t)) + 0.5; c.strokeStyle = line; c.beginPath(); c.moveTo(x, 14); c.lineTo(x, 22); c.stroke(); c.fillStyle = muted; c.fillText(fmt(t, false), Math.min(x + 3, w - 40), 1); }
   ticks.width = Math.round(w * dpr); ticks.height = Math.round(8 * dpr); ticks.style.width = w + 'px';

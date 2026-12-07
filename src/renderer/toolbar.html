@@ -1,43 +1,43 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><title>Frameo toolbar</title>
 <style>
-html,body{margin:0;background:transparent;overflow:hidden;font-family:Inter,'Ubuntu',system-ui,sans-serif;user-select:none}
-.bar{position:relative;width:308px;height:44px;flex:none;box-sizing:border-box;border-radius:22px;background:#3A3C36;color:#FCF0DA;border:1px solid rgba(252,240,218,.16);display:flex;align-items:center;padding:0 8px}
-.grip{width:24px;height:42px;display:grid;place-items:center;color:rgba(252,240,218,.55);cursor:grab;touch-action:none}
-.mid{flex:1;display:flex;align-items:center;gap:8px;padding-left:2px;cursor:grab;touch-action:none}
-.dot{width:10px;height:10px;border-radius:50%;background:#F2C46A;animation:p 1.6s ease-in-out infinite}
-.dot.paused{background:transparent;box-shadow:inset 0 0 0 2px #F2C46A;animation:none}
+html,body{margin:0;background:transparent;overflow:hidden;font-family:system-ui,'Ubuntu','Cantarell',sans-serif;user-select:none}
+.bar{position:relative;width:308px;height:44px;flex:none;box-sizing:border-box;border-radius:8px;background:#252420;color:#F2F1EE;border:1px solid rgba(242,241,238,.16);display:flex;align-items:center;padding:0 12px}
+.grip{width:24px;height:42px;display:grid;place-items:center;color:rgba(242,241,238,.55);cursor:grab;touch-action:none}
+.mid{flex:1;display:flex;align-items:center;gap:8px;padding-left:4px;cursor:grab;touch-action:none}
+.dot{width:10px;height:10px;border-radius:50%;background:#F07A4A;animation:p 1.6s ease-in-out infinite}
+.dot.paused{background:transparent;box-shadow:inset 0 0 0 2px #F07A4A;animation:none}
 @keyframes p{0%,100%{opacity:1}50%{opacity:.35}}
-.t{font:500 17px 'Space Grotesk',Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
-.lbl{font-size:11px;font-weight:500;color:#F2C46A;letter-spacing:.06em;display:none}
+.t{font:500 16px 'Ubuntu Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.lbl{font-size:11px;font-weight:500;color:#F07A4A;letter-spacing:0;display:none}
 .paused~.lbl{display:inline}
-button{width:36px;height:36px;border-radius:18px;border:0;background:transparent;color:#FCF0DA;display:grid;place-items:center;cursor:pointer;}
-button:hover{background:rgba(252,240,218,.14)}
-button:focus-visible{outline:2px solid #F2C46A;outline-offset:1px}
-#stop{background:#F2C46A;color:#3A3B36;margin-left:2px}
-#stop:hover{background:#EEB958}
-#shot.ok{color:#46A758}#shot.bad{color:#EE9A82}
+button{width:36px;height:36px;border-radius:6px;border:0;background:transparent;color:#F2F1EE;display:grid;place-items:center;cursor:pointer;}
+button:hover{background:rgba(242,241,238,.14)}
+button:focus-visible{outline:2px solid #F07A4A;outline-offset:1px}
+#stop{background:#C8441A;color:#FFFFFF;margin-left:2px}
+#stop:hover{background:#B33A14}
+#shot.ok{color:#46A758}#shot.bad{color:#F08C76}
 /* Invisible canary: 1 unit off the toolbar background. Frameo checks that this exact pixel never shows up in a captured frame. */
 .wrap{display:flex;flex-direction:column;gap:6px}.wrap.up{flex-direction:column-reverse}
-#ink[aria-pressed=true]{background:rgba(242,196,106,.25);color:#F2C46A}
-.panel{width:308px;height:88px;box-sizing:border-box;border-radius:16px;background:#3A3C36;color:#FCF0DA;border:1px solid rgba(252,240,218,.16);padding:8px;display:flex;flex-direction:column;gap:6px}
+#ink[aria-pressed=true]{background:rgba(240,122,74,.25);color:#F07A4A}
+.panel{width:308px;height:88px;box-sizing:border-box;border-radius:8px;background:#252420;color:#F2F1EE;border:1px solid rgba(242,241,238,.16);padding:8px;display:flex;flex-direction:column;gap:6px}
 .panel[hidden]{display:none}
 .pr{display:flex;align-items:center;justify-content:space-between;height:32px}
 .pr>span{display:flex;align-items:center;gap:2px}
 .panel .pr:first-child .pb{width:24px}
-.panel .pb{width:28px;height:28px;border-radius:8px;display:grid;place-items:center}
-.panel .pb.on{background:rgba(252,240,218,.22)}
+.panel .pb{width:28px;height:28px;border-radius:5px;display:grid;place-items:center}
+.panel .pb.on{background:rgba(242,241,238,.22)}
 .panel .pb:disabled{opacity:.4}
-.panel .cd{width:20px;height:20px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(252,240,218,.35);margin:0 2px}
-.panel .cd[aria-pressed=true]{outline:2px solid #F2C46A;outline-offset:2px}
+.panel .cd{width:20px;height:20px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(242,241,238,.35);margin:0 2px}
+.panel .cd[aria-pressed=true]{outline:2px solid #F07A4A;outline-offset:2px}
 .panel .wd i{display:block;width:14px;height:var(--s);border-radius:99px;background:currentColor}
-.canary{position:absolute;left:117px;top:2px;width:4px;height:4px;background:#3A3C37}
+.canary{position:absolute;left:117px;top:2px;width:4px;height:4px;background:#252421}
 </style></head>
 <body>
 <div class="wrap" id="wrap">
 <div class="bar">
   <div class="grip" aria-hidden="true"><svg viewBox="0 0 12 18" width="10" height="16" fill="currentColor"><circle cx="3" cy="3" r="1.3"/><circle cx="9" cy="3" r="1.3"/><circle cx="3" cy="9" r="1.3"/><circle cx="9" cy="9" r="1.3"/><circle cx="3" cy="15" r="1.3"/><circle cx="9" cy="15" r="1.3"/></svg></div>
-  <div class="mid"><span class="dot" id="dot"></span><span class="t" id="t">00:00</span><span class="lbl">PAUSED</span></div>
+  <div class="mid"><span class="dot" id="dot"></span><span class="t" id="t">00:00</span><span class="lbl">Paused</span></div>
   <button id="ink" aria-label="Draw on screen" aria-pressed="false" title="Draw on screen"><svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16l1-4 8.5-8.5a1.4 1.4 0 0 1 2 0l1 1a1.4 1.4 0 0 1 0 2L8 15z"/></svg></button>
   <button id="shot" aria-label="Take screenshot" title="Take screenshot"></button>
   <button id="pause" aria-label="Pause recording"></button>

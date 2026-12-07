@@ -35,7 +35,7 @@ function open(file, opts = {}) {
   const w = Math.min(980, Math.round(wa.width * 0.9)), h = Math.min(700, Math.round(wa.height * 0.9));
   win = new BrowserWindow({
     width: w, height: h, x: Math.round(wa.x + (wa.width - w) / 2), y: Math.round(wa.y + (wa.height - h) / 2), minWidth: 720, minHeight: 500,
-    title: 'Frameo — Trim & split', icon: path.join(__dirname, '..', 'assets', 'icon.png'), backgroundColor: '#FCF0DA', show: false,
+    title: 'Frameo — Trim & split', icon: path.join(__dirname, '..', 'assets', 'icon.png'), backgroundColor: '#F4F3F0', show: false,
     webPreferences: { preload: R('preload-trim.js'), contextIsolation: true, nodeIntegration: false }
   });
   win.setMenuBarVisibility(false);

@@ -55,7 +55,7 @@ let recBase = null, recRect = null, trayFlash = 0, recTimer = null, recMode = 't
 function createMain() {
   mainWin = new BrowserWindow({
     width: 480, height: 690, frame: false, resizable: false, show: false, title: 'Frameo', icon: asset('icon.png'),
-    backgroundColor: '#FCF0DA',
+    backgroundColor: '#F4F3F0',
     webPreferences: { preload: R('preload-main.js'), contextIsolation: true, nodeIntegration: false }
   });
   mainWin.setMenuBarVisibility(false);

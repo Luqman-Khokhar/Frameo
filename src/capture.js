@@ -63,7 +63,7 @@ async function screenshot({ rect, dir, fmt, base }) {
   return { path: file, w: g.w, h: g.h };
 }
 
-/* Is Frameo's toolbar visible in a fresh frame? Looks for the toolbar's invisible canary pixel (#3A3C37). */
+/* Is Frameo's toolbar visible in a fresh frame? Looks for the toolbar's invisible canary pixel (#252421). */
 async function toolbarVisible({ bounds, base }) {
   const raw = tmp('check.raw');
   try {
@@ -73,7 +73,7 @@ async function toolbarVisible({ bounds, base }) {
     for (let dy = 0; dy < 12; dy++) for (let dx = 110; dx < 130; dx++) {
       const x = Math.round(bounds.x) + dx, y = Math.round(bounds.y) + dy; if (x >= g.sw || y >= g.sh) continue;
       const i = (y * g.sw + x) * 4;
-      if (buf[i + 2] === 0x3a && buf[i + 1] === 0x3c && buf[i] === 0x37) return true;
+      if (buf[i + 2] === 0x25 && buf[i + 1] === 0x24 && buf[i] === 0x21) return true;
     }
     return false;
   } finally { fs.rm(raw, () => {}); }

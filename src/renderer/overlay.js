@@ -76,7 +76,7 @@ ov.onInit((c) => {
   S.cfg = c; scale = c.scale || 1; S.lock = !!c.lock; S.ratio = c.ratio || 16 / 9;
   document.documentElement.style.setProperty('--dim', c.dim / 100);
   const dim = 'rgba(34,35,30,' + (c.dim / 100) + ')';
-  $('dim').style.background = dim; $('sel').style.boxShadow = '0 0 0 2px #F2C46A, 0 0 0 9999px ' + dim;
+  $('dim').style.background = dim; $('sel').style.boxShadow = '0 0 0 2px #F07A4A, 0 0 0 9999px ' + dim;
   $('ok').textContent = c.confirm || 'Capture';
   if (c.size) { const w = Math.min(c.size.w / scale, W()), h = Math.min(c.size.h / scale, H()); S.rect = { x: (W() - w) / 2, y: (H() - h) / 2, w, h }; }
   const chips = $('chips'); chips.innerHTML = '';
