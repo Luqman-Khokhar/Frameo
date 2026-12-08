@@ -21,7 +21,7 @@ function open(opts = {}) {
   win = new BrowserWindow({
     width: w, height: h, x: Math.round(wa.x + (wa.width - w) / 2), y: Math.round(wa.y + (wa.height - h) / 2),
     frame: false, resizable: false, maximizable: false, fullscreenable: false, show: false, title: 'Welcome to Frameo',
-    icon: path.join(__dirname, '..', 'assets', 'icon.png'), backgroundColor: settings.load().theme === 'dark' ? '#191918' : '#F4F3F0',
+    icon: require('./icons').windowIcon(), backgroundColor: settings.load().theme === 'dark' ? '#191918' : '#F4F3F0',
     webPreferences: { preload: R('preload-onboard.js'), contextIsolation: true, nodeIntegration: false }
   });
   win.setMenuBarVisibility(false);

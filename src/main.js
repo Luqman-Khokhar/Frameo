@@ -12,13 +12,13 @@ const live = require('./live');
 const displays = require('./displays');
 const gestures = require('./gestures');
 const onboard = require('./onboarding');
+const icons = require('./icons');
 
 app.setName('frameo');
 app.commandLine.appendSwitch('class', 'frameo');
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const asset = (n) => path.join(__dirname, '..', 'assets', n);
 const R = (n) => path.join(__dirname, 'renderer', n);
 const TB = { w: 308, h: 44, ph: 88, gap: 6 }; // ph = live-drawing palette height, shown above/below the bar
 // On Linux/X11 Electron works in DIPs; physical pixels = DIPs × the display scale factor.
@@ -55,7 +55,7 @@ let recBase = null, recRect = null, trayFlash = 0, recTimer = null, recMode = 't
 /* ---------------- windows ---------------- */
 function createMain() {
   mainWin = new BrowserWindow({
-    width: 480, height: 690, frame: false, resizable: false, show: false, title: 'Frameo', icon: asset('icon.png'),
+    width: 480, height: 690, frame: false, resizable: false, show: false, title: 'Frameo', icon: icons.windowIcon(),
     backgroundColor: '#F4F3F0',
     webPreferences: { preload: R('preload-main.js'), contextIsolation: true, nodeIntegration: false }
   });
@@ -269,17 +269,17 @@ async function stopRecordingNow() {
 }
 
 /* ---------------- tray + shortcuts ---------------- */
-let savedT = null;
+let savedT = null, trayState = 'idle';
 function traySaved() {
   if (!tray) return;
   clearTimeout(savedT); trayFlash = Date.now() + 4000;
-  tray.setImage(nativeImage.createFromPath(asset('tray-saved.png')).resize({ width: 22, height: 22 })); updateTray();
+  trayState = 'saved'; tray.setImage(icons.trayIcon(trayState)); updateTray();
   savedT = setTimeout(() => { if (!rec.active) setTray(false); }, 4000);
 }
 function setTray(recording) {
   clearTimeout(savedT);
   if (!tray) return;
-  tray.setImage(nativeImage.createFromPath(asset(recording ? 'tray-rec.png' : 'tray.png')).resize({ width: 22, height: 22 }));
+  trayState = recording ? 'rec' : 'idle'; tray.setImage(icons.trayIcon(trayState));
   updateTray();
 }
 const fmt = (ms) => { const t = Math.floor(ms / 1000); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
@@ -448,7 +448,8 @@ app.whenReady().then(async () => {
   session.defaultSession.setPermissionCheckHandler((wc, perm, _origin, details) => mainMic(wc, perm, details));
   capture.sweepStaleTmp(); sweepThumbs();
   env = { ...env, ...(await system.probe()) };
-  tray = new Tray(nativeImage.createFromPath(asset('tray.png')).resize({ width: 22, height: 22 }));
+  tray = new Tray(icons.trayIcon());
+  icons.watch(() => { if (tray) tray.setImage(icons.trayIcon(trayState)); });
   tray.on('click', showMain); updateTray();
   registerKeys(); setupGestures();
   for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, () => toMain('displays', scr().list)); // plug/unplug: the Screen picker updates, a vanished choice falls back to primary
