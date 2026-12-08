@@ -1,0 +1,35 @@
+.ob{height:100vh;display:flex;flex-direction:column}
+.obh{height:44px;flex:none;display:flex;align-items:center;gap:10px;padding:0 8px 0 18px;border-bottom:1px solid var(--line);-webkit-app-region:drag}
+.obh #step{margin-left:6px}
+.obm{flex:1;min-height:0;display:grid;align-items:center;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:var(--s5);padding:28px 36px;overflow:auto}
+.art{display:grid;place-items:center;border-radius:var(--r4);background:var(--oliveSoft);box-shadow:inset 0 0 0 1px var(--line);padding:var(--s5)}
+.art svg{width:100%;max-width:400px;height:auto}
+.copy{display:flex;flex-direction:column;justify-content:center;gap:var(--s3);min-width:0}
+.eyebrow{font-size:12px;font-weight:600;color:var(--accentText);letter-spacing:.02em;text-transform:uppercase}
+.copy h1{margin:0;font-size:24px;line-height:1.2;font-weight:650;letter-spacing:-.015em}
+.copy p{margin:0;font-size:14px;line-height:1.55;color:var(--muted)}
+.pts{list-style:none;margin:var(--s1) 0 0;padding:0;display:flex;flex-direction:column;gap:10px}
+.pts li{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;line-height:1.45}
+.pts li::before{content:"";flex:none;width:6px;height:6px;margin-top:7px;border-radius:50%;background:var(--accent)}
+.pts b{font-weight:600}
+.pts .keys{display:inline-flex;gap:2px;margin-left:4px;vertical-align:1px}
+.note{font-size:12.5px;color:var(--muted);padding:10px 12px;border-radius:var(--r3);background:var(--track);line-height:1.5}
+.note.warn{background:var(--warnBg);color:var(--text)}
+.note code{font:600 12px ui-monospace,monospace;color:var(--text);user-select:text}
+.obf{flex:none;display:flex;align-items:center;gap:var(--s2);padding:14px 20px;border-top:1px solid var(--line)}
+.dots{display:flex;gap:2px}
+.obdot{width:22px;height:22px;display:grid;place-items:center;border-radius:var(--r2)}
+.obdot::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--active);transition:background var(--ease),width var(--ease)}
+.obdot:hover::before{background:var(--muted)}
+.obdot[aria-current=step]::before{width:18px;border-radius:4px;background:var(--accent)}
+#back[hidden],#skip[hidden]{display:none}
+/* illustration palette: every fill/stroke resolves in both themes */
+.i-s{fill:var(--surface)}.i-b{fill:var(--bg)}.i-l{stroke:var(--line)}.i-ln{stroke:var(--muted)}.i-t{fill:var(--track)}.i-m{fill:var(--muted)}
+.i-a{fill:var(--accent)}.i-as{stroke:var(--accent)}.i-c{fill:var(--chrome)}.i-ci{fill:var(--chromeInk)}.i-x{fill:var(--text)}
+.i-txt{font:600 11px system-ui,sans-serif;fill:var(--muted)}.i-ctxt{font:600 11px system-ui,sans-serif;fill:var(--chromeInk)}
+.enter{animation:obIn .22s ease-out}
+@keyframes obIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.pulse{animation:obPulse 1.8s ease-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes obPulse{0%{opacity:.7;transform:scale(.6)}100%{opacity:0;transform:scale(1.8)}}
+@media (prefers-reduced-motion:reduce){.enter,.pulse{animation:none}.obdot::before{transition:none}}
+@media (max-width:700px){.obm{grid-template-columns:1fr;padding:20px}.art{min-height:180px}.copy h1{font-size:20px}}
