@@ -25,7 +25,7 @@ function open(file, cb) {
   const ew = clamp(sz.width + 48, 760, wa.width * 0.9), eh = clamp(sz.height + 110, 520, wa.height * 0.9);
   win = new BrowserWindow({
     width: ew, height: eh, x: Math.round(wa.x + (wa.width - ew) / 2), y: Math.round(wa.y + (wa.height - eh) / 2), minWidth: 640, minHeight: 420,
-    title: 'Frameo — Annotate', icon: path.join(__dirname, '..', 'assets', 'icon.png'), backgroundColor: '#F4F3F0', show: false,
+    title: 'Frameo — Annotate', icon: require('./icons').windowIcon(), backgroundColor: '#F4F3F0', show: false,
     webPreferences: { preload: R('preload-editor.js'), contextIsolation: true, nodeIntegration: false }
   });
   win.setMenuBarVisibility(false);

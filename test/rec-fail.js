@@ -2,7 +2,7 @@
 const { app } = require('electron');
 const fs = require('fs'); const os = require('os'); const path = require('path'); const cp = require('child_process');
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'frameo-rf-ud-'))); // never touch the real settings.json
-const m = require('../src/main.js'); const settings = require('../src/settings.js');
+const m = require('../src/main.js'); const settings = require('../src/settings.js'); settings.save({ onboarded: true }); // tests drive the main window, not the first-run tour
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); const log = (...a) => console.log('[rec-fail]', ...a);
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'frameo-rf-')); let fails = 0;
 const ok = (c, n) => { log(c ? 'ok  ' : 'FAIL', n); if (!c) fails++; };

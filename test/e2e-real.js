@@ -5,7 +5,7 @@ const { app, BrowserWindow } = require('electron');
 const fs = require('fs'); const os = require('os'); const path = require('path'); const cp = require('child_process');
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'frameo-e2e-ud-'))); // never touch the real settings.json
 const { Notification } = require('electron'); let notes = 0; const realShow = Notification.prototype.show; Notification.prototype.show = function () { notes++; return realShow.apply(this, arguments); }; // count desktop notifications (they would be drawn into a recording)
-const m = require('../src/main.js'); const settings = require('../src/settings.js'); const system = require('../src/system.js'); const live = require('../src/live.js'); const editor = require('../src/editor.js');
+const m = require('../src/main.js'); const settings = require('../src/settings.js'); settings.save({ onboarded: true }); // tests drive the main window, not the first-run tour const system = require('../src/system.js'); const live = require('../src/live.js'); const editor = require('../src/editor.js');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); const log = (...a) => console.log('[e2e]', ...a);
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'frameo-e2e-')); let fails = 0;
 const ok = (c, n, extra = '') => { log(c ? 'ok  ' : 'FAIL', n, extra); if (!c) fails++; };

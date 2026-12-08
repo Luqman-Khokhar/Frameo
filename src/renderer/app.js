@@ -145,6 +145,7 @@ function settingsHtml() {
     <div class="grp"><span class="sh">Save location</span><div class="row"><div class="fld" style="flex:1"><span style="letter-spacing:0;font-weight:500;color:var(--text);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(st.saveDir)}</span></div><button class="ghost" data-act="choose-dir">Change…</button></div></div>
     <div class="grp"><span class="sh">Appearance</span><div class="line"><span class="t">Theme</span>${segs([['Light', 'light'], ['Dark', 'dark']], st.theme, 'set', 'theme')}</div></div>
     <div class="grp"><span class="sh">Startup</span>${tog('Launch at login', 'Start Frameo quietly when you sign in', 'launch')}${tog('Keep in tray when closed', 'Shortcuts keep working in the background', 'tray')}</div>
+    <div class="grp"><span class="sh">Help</span><div class="line"><div><div class="t">Welcome tour</div><div class="sub">A quick look at screenshots, recording, drawing and editing</div></div><button class="ghost" data-act="tour">Show tour</button></div></div>
     <div class="grp"><span class="sh">Capture overlay</span><div class="line"><div><div class="t">Screen dimming</div><div class="sub">How dark the screen gets while selecting</div></div><input type="range" min="10" max="70" value="${st.dim}" data-range="dim" aria-label="Screen dimming"></div>${tog('Show size badge', 'Live width × height while selecting', 'badge')}${tog('Show ratio presets', '16:9, 4:3, 1:1 and 9:16 shortcuts', 'ratios')}<div class="line"><div><div class="t">Recording countdown</div><div class="sub">Before a recording begins</div></div>${segs([['Off', 0], ['3 s', 3], ['5 s', 5]], st.cd, 'set', 'cd')}</div></div>`;
   if (S.tab === 'capture') body = `
     <div class="grp"><span class="sh">Screenshots</span><div class="line"><span class="t">Format</span>${segs([['PNG', 'png'], ['JPG', 'jpg'], ['WebP', 'webp']], st.img, 'set', 'img')}</div>${tog('Annotate after capture', 'Open the editor right after a screenshot', 'editAfterShot')}${defDims('shot', 'Independent from recording')}</div>
@@ -269,6 +270,7 @@ document.addEventListener('click', async (e) => {
     case 'settings': S.view = 'settings'; return render();
     case 'back': S.view = 'main'; S.editKey = null; return render();
     case 'tab': S.tab = d.t; return render();
+    case 'tour': return api.tour();
     case 'toggle': await save({ [d.k]: !S.st[d.k] }); return render();
     case 'set': { const v = /^\d+$/.test(d.v) ? +d.v : d.v; await save({ [d.k]: v }); return render(); }
     case 'choose-dir': { const p = await api.chooseDir(); if (p) { await save({ saveDir: p }); await refreshRecents(); render(); } return; }

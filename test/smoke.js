@@ -3,7 +3,7 @@ const { app } = require('electron');
 const fs = require('fs'); const cp = require('child_process');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const out = '/tmp/frameo-smoke'; fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true });
-const m = require('../src/main.js'); const settings = require('../src/settings.js');
+const m = require('../src/main.js'); const settings = require('../src/settings.js'); settings.save({ onboarded: true }); // tests drive the main window, not the first-run tour
 const log = (...a) => console.log('[smoke]', ...a);
 app.whenReady().then(async () => {
   settings.save({ saveDir: out, cd: 0, fps: 15, audio: { sys: false, mic: false, spk: false } });

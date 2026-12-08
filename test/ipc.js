@@ -2,7 +2,7 @@
 const { app } = require('electron');
 const fs = require('fs'); const os = require('os'); const path = require('path'); const assert = require('assert');
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'frameo-ipc-ud-'))); // never touch the real settings.json
-const m = require('../src/main.js'); const settings = require('../src/settings.js');
+const m = require('../src/main.js'); const settings = require('../src/settings.js'); settings.save({ onboarded: true }); // tests drive the main window, not the first-run tour
 const log = (...a) => console.log('[ipc]', ...a);
 app.whenReady().then(() => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'frameo-ipc-')));

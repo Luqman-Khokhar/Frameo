@@ -3,7 +3,7 @@
 const { app } = require('electron');
 const fs = require('fs'); const os = require('os'); const path = require('path'); const cp = require('child_process');
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'frameo-tapp-ud-')));
-const m = require('../src/main.js'); const settings = require('../src/settings.js'); const trimmer = require('../src/trimmer.js');
+const m = require('../src/main.js'); const settings = require('../src/settings.js'); settings.save({ onboarded: true }); // tests drive the main window, not the first-run tour const trimmer = require('../src/trimmer.js');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); const log = (...a) => console.log('[trim-app]', ...a);
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'frameo-tapp-')); const save = path.join(root, 'save'), cmpDir = path.join(root, 'cmp'), ext = path.join(root, 'elsewhere');
 for (const d of [save, cmpDir, ext]) fs.mkdirSync(d);

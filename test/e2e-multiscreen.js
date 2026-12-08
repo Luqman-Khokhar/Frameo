@@ -15,7 +15,7 @@ app.whenReady().then(async () => {
   const mk = (id, x, w) => ({ id, scaleFactor: real.scaleFactor, bounds: { x, y: 0, width: w, height: H }, workArea: { x, y: 0, width: w, height: H - 40 } });
   fake = [mk(11, 0, half), mk(22, half, W - half)];
   screen.getAllDisplays = () => fake; screen.getPrimaryDisplay = () => fake[0];
-  m = require('../src/main.js'); settings = require('../src/settings.js');
+  m = require('../src/main.js'); settings = require('../src/settings.js'); settings.save({ onboarded: true }); // tests drive the main window, not the first-run tour
   settings.save({ saveDir: out, cd: 0, fps: 15, audio: { sys: false, mic: false, spk: false } }); await sleep(2500);
   const w = m.getMain(); const js = (x) => w.webContents.executeJavaScript(x);
   ok((await js('S.displays.length')) === 2, 'renderer receives 2 displays', JSON.stringify(await js('S.displays.map(d=>d.label)')));

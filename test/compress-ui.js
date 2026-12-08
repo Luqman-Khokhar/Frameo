@@ -5,7 +5,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const out = '/tmp/frameo-cui'; fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out + '/dl', { recursive: true });
 const src = out + '/Recording 2026-01-01 10-00-00.mp4';
 cp.execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30', '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '12', '-c:v', 'libx264', '-crf', '16', '-preset', 'veryfast', '-c:a', 'aac', src]);
-const m = require('../src/main.js'); const settings = require('../src/settings.js');
+const m = require('../src/main.js'); const settings = require('../src/settings.js'); settings.save({ onboarded: true }); // tests drive the main window, not the first-run tour
 const log = (...a) => console.log('[cui]', ...a);
 app.whenReady().then(async () => {
   settings.save({ saveDir: out, compressDir: out + '/dl', cd: 0 });
