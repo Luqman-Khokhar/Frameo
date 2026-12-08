@@ -11,6 +11,7 @@ const trimmer = require('./trimmer');
 const live = require('./live');
 const displays = require('./displays');
 const gestures = require('./gestures');
+const onboard = require('./onboarding');
 
 app.setName('frameo');
 app.commandLine.appendSwitch('class', 'frameo');
@@ -63,7 +64,13 @@ function createMain() {
   mainWin.once('ready-to-show', () => mainWin.show());
   mainWin.on('close', (e) => { if (!app.isQuitting && settings.load().tray) { e.preventDefault(); mainWin.hide(); } });
 }
-function showMain() { if (!mainWin) createMain(); else { mainWin.show(); mainWin.focus(); } }
+function showMain() {
+  if (!mainWin && onboard.isOpen()) return onboard.focus(); // first run: the tour comes before the main window
+  if (!mainWin && !settings.load().onboarded && !envBlocked()) return openTour();
+  if (!mainWin) createMain(); else { mainWin.show(); mainWin.focus(); }
+}
+/* Welcome tour. Closing it (finished or skipped) marks it seen; on first run the main window opens next. */
+function openTour() { onboard.open({ env: () => env, onClose: () => { settings.save({ onboarded: true }); if (!app.isQuitting) showMain(); } }); }
 function toMain(ch, ...a) { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send(ch, ...a); }
 const notify = (title, body) => { try { new Notification({ title, body }).show(); } catch (e) { /* ignore */ } };
 
@@ -164,6 +171,7 @@ async function recents() {
 }
 
 /* ---------------- capture actions ---------------- */
+const envBlocked = () => env.wayland || !env.helper || !env.ffmpeg; // a blocked system shows the main window and its banner first, not the tour
 const blocked = () => (env.wayland ? 'wayland' : !env.helper ? 'helper' : !env.ffmpeg ? 'ffmpeg' : busy ? 'busy' : null);
 const errInfo = (e) => {
   const m = String((e && e.message) || e);
@@ -177,7 +185,7 @@ async function doScreenshot(rect, quiet = false) {
   busy = true;
   const st = settings.load();
   const wasVisible = mainWin && mainWin.isVisible();
-  const edHid = !rec.active && [editor.hide(), trimmer.hide()].some(Boolean); // Frameo windows stay out of captures
+  const edHid = !rec.active && [editor.hide(), trimmer.hide(), onboard.hide()].some(Boolean); // Frameo windows stay out of captures
   try {
     if ((wasVisible || edHid) && !rec.active) { if (wasVisible) mainWin.hide(); await sleep(450); } // let the WM finish fading our windows out
     fs.mkdirSync(st.saveDir, { recursive: true });
@@ -190,7 +198,7 @@ async function doScreenshot(rect, quiet = false) {
     const info = errInfo(e);
     if (rec.active) shotFeedback(false); else if (quiet) { notify('Screenshot failed', info.message || 'Could not save the screenshot.'); if (wasVisible) showMain(); } else { showMain(); toMain('capture-error', info); }
     return info;
-  } finally { busy = false; if (!rec.active) { editor.restore(); trimmer.restore(); } }
+  } finally { busy = false; if (!rec.active) { editor.restore(); trimmer.restore(); onboard.restore(); } }
 }
 
 /* Silent feedback for a screenshot taken during a recording: tick on the toolbar button (never captured), or a tray menu label in tray mode. */
@@ -216,9 +224,9 @@ async function startRecording(rectIn) {
   const st = settings.load();
   try {
     if (mainWin) mainWin.hide();
-    editor.hide(); trimmer.hide();
+    editor.hide(); trimmer.hide(); onboard.hide();
     const rect = rectIn ? { ...rectIn } : scr().rect;
-    if (st.cd > 0) { const ok = await countdown(st.cd); if (!ok) { showMain(); editor.restore(); return { cancelled: true }; } } else await sleep(450);
+    if (st.cd > 0) { const ok = await countdown(st.cd); if (!ok) { showMain(); editor.restore(); trimmer.restore(); onboard.restore(); return { cancelled: true }; } } else await sleep(450);
     recBase = capture.tmp('base.raw');
     const raw = capture.tmp('first.raw');
     const g = await capture.snapshotBase({ rect, baseFile: recBase, out: raw }); // all Frameo windows are hidden here
@@ -238,7 +246,7 @@ async function startRecording(rectIn) {
     if (note) notify('Recording started', note);
     return { ok: true, mode: recMode, note, audio: audioSrcs.length };
   } catch (e) {
-    closeToolbar(); showMain(); editor.restore(); trimmer.restore(); const info = errInfo(e); toMain('capture-error', info); return info;
+    closeToolbar(); showMain(); editor.restore(); trimmer.restore(); onboard.restore(); const info = errInfo(e); toMain('capture-error', info); return info;
   } finally { busy = false; }
 }
 async function pauseResume() {
@@ -256,8 +264,8 @@ async function stopRecordingNow() {
     const r = await rec.stop();
     if (recBase) fs.rm(recBase, () => {}); recBase = null; recRect = null;
     const item = await itemFor(r.path);
-    show(); editor.restore(); trimmer.restore(); toMain('captured', item); return { item };
-  } catch (e) { show(); editor.restore(); trimmer.restore(); const info = errInfo(e); toMain('capture-error', info); return info; }
+    show(); editor.restore(); trimmer.restore(); onboard.restore(); toMain('captured', item); return { item };
+  } catch (e) { show(); editor.restore(); trimmer.restore(); onboard.restore(); const info = errInfo(e); toMain('capture-error', info); return info; }
 }
 
 /* ---------------- tray + shortcuts ---------------- */
@@ -331,6 +339,7 @@ handle('settings:save', (_e, patch) => {
   if (patch && patch.keys) { failed = registerKeys(); updateTray(); }
   return { settings: after, failedKeys: failed, gesture: env.gesture };
 });
+handle('onboard:open', () => { openTour(); return true; });
 handle('region:pick', async (_e, init) => {
   const st = settings.load();
   if (mainWin) mainWin.hide();
@@ -443,7 +452,7 @@ app.whenReady().then(async () => {
   tray.on('click', showMain); updateTray();
   registerKeys(); setupGestures();
   for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, () => toMain('displays', scr().list)); // plug/unplug: the Screen picker updates, a vanished choice falls back to primary
-  if (!process.argv.includes('--hidden')) createMain();
+  if (!process.argv.includes('--hidden')) showMain(); // first run opens the welcome tour, then the main window
 });
 app.on('window-all-closed', () => { /* stay in the tray */ });
 /* Quitting mid-recording or mid-compression must not lose the recording or leave orphans: stop + save first, then quit. */
