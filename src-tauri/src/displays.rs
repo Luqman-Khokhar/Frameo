@@ -8,6 +8,21 @@ fn dip(x: i32, y: i32, w: u32, h: u32, s: f64) -> Value {
     json!({ "x": (x as f64 / s).round() as i64, "y": (y as f64 / s).round() as i64, "width": (w as f64 / s).round() as i64, "height": (h as f64 / s).round() as i64 })
 }
 
+/* Setting value ('primary' | 'all' | display id) -> (all displays, target display, physical rect for "full screen" or None = whole X root).
+   Unknown ids and single-display systems fall back to the primary display. Port of displays.current(). */
+pub struct Current { pub list: Vec<Value>, pub display: Value, pub rect: Option<crate::capture::Rect> }
+pub fn current(app: &AppHandle) -> Current {
+    let list = list(app);
+    let setting = crate::settings::get_str("screen");
+    let primary = list.iter().find(|d| d["primary"] == true).or(list.first()).cloned().unwrap_or(Value::Null);
+    let multi = list.len() > 1;
+    if multi && setting == "all" { return Current { list, display: primary, rect: None }; }
+    let hit = if multi { list.iter().find(|d| d["id"].to_string() == setting).cloned() } else { None };
+    let display = hit.unwrap_or(primary);
+    let rect = if multi { let p = &display["phys"]; Some(crate::capture::Rect { x: p["x"].as_i64().unwrap_or(0), y: p["y"].as_i64().unwrap_or(0), w: p["w"].as_i64().unwrap_or(0) & !1, h: p["h"].as_i64().unwrap_or(0) & !1 }) } else { None };
+    Current { list, display, rect }
+}
+
 pub fn list(app: &AppHandle) -> Vec<Value> {
     let mut ms = app.available_monitors().unwrap_or_default();
     let primary = app.primary_monitor().ok().flatten().and_then(|m| m.name().cloned());

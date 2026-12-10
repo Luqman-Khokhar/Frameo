@@ -1081,6 +1081,7 @@ dependencies = [
  "base64 0.22.1",
  "gtk",
  "image",
+ "libc",
  "serde_json",
  "tauri",
  "tauri-build",

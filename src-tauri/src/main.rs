@@ -1,6 +1,7 @@
 // Frameo on Tauri. Port of src/main.js, phase 1: main window, settings, environment, recents and item actions.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod actions;
+mod capture;
 mod displays;
 mod gestures;
 mod items;
@@ -10,17 +11,21 @@ mod system;
 mod tray;
 
 use serde_json::{json, Value};
-use std::{collections::HashSet, fs, path::PathBuf, sync::{atomic::Ordering, Arc, Mutex}};
+use std::{collections::HashSet, fs, path::PathBuf, sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex}};
+use tokio::sync::oneshot;
 use tauri::{webview::PageLoadEvent, AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 #[derive(Default)]
-struct AppState {
-    picked: Mutex<HashSet<PathBuf>>, // real paths the user chose in the compress file dialog
-    save_as_dir: Mutex<Option<PathBuf>>,
-    gesture: Mutex<&'static str>, // 'ok' | 'off' | 'none' (no touchpad) | 'denied' (not in the input group)
+pub struct AppState {
+    pub picked: Mutex<HashSet<PathBuf>>, // real paths the user chose in the compress file dialog
+    pub save_as_dir: Mutex<Option<PathBuf>>,
+    pub gesture: Mutex<&'static str>, // 'ok' | 'off' | 'none' (no touchpad) | 'denied' (not in the input group)
+    pub env: Mutex<Value>,            // last system::probe(); Null until the first probe finishes
+    pub busy: AtomicBool,             // a screenshot or recording start is in progress
+    pub overlay: Mutex<Option<(Value, oneshot::Sender<Option<Value>>)>>, // pending region pick: init data + resolver
 }
 
 const BRIDGE_MAIN: &str = include_str!("../bridge/main.js");
@@ -45,7 +50,7 @@ pub fn show_main(app: &AppHandle) -> tauri::Result<()> {
 
 /* GTK grows a frameless window built at a fixed size by a phantom 32px titlebar. Re-applying the size once the window
    is mapped (first page load) sticks, so fixed-size windows are created resizable and locked here. */
-fn lock_size(w: &tauri::Window, lw: f64, lh: f64) {
+pub fn lock_size(w: &tauri::Window, lw: f64, lh: f64) {
     let _ = w.set_size(tauri::LogicalSize::new(lw, lh));
     let _ = w.set_resizable(false);
 }
@@ -67,14 +72,15 @@ fn set_autostart(on: bool) {
 }
 
 /* Quoted for pasting into a shell. */
-fn shell_path(p: &str) -> String {
+pub fn shell_path(p: &str) -> String {
     if !p.is_empty() && p.chars().all(|c| c.is_alphanumeric() || c == '_' || "@%+=:,./-".contains(c)) { p.into() } else { format!("'{}'", p.replace('\'', "'\\''")) }
 }
 
-/* Every renderer request lands here, mirroring Electron's ipcMain.handle channels. Only the main window may call. */
+/* Every renderer request lands here, mirroring Electron's ipcMain.handle channels. Each window may use only its own channels. */
 #[tauri::command]
 async fn call(app: AppHandle, window: WebviewWindow, ch: String, args: Vec<Value>) -> Result<Value, String> {
-    if window.label() != "main" { return Err("forbidden".into()); }
+    let allowed = match window.label() { "main" => !ch.starts_with("overlay:"), "overlay" => ch.starts_with("overlay:"), _ => false };
+    if !allowed { return Err("forbidden".into()); }
     let arg = |i: usize| args.get(i).cloned().unwrap_or(Value::Null);
     let sarg = |i: usize| args.get(i).and_then(Value::as_str).unwrap_or_default().to_string();
     let st = app.state::<AppState>();
@@ -82,6 +88,7 @@ async fn call(app: AppHandle, window: WebviewWindow, ch: String, args: Vec<Value
         "state" => {
             let mut env = system::probe(&app).await;
             env["gesture"] = json!(*st.gesture.lock().unwrap());
+            *st.env.lock().unwrap() = env.clone();
             let (active, paused, _) = actions::rec_status(&app);
             json!({ "settings": settings::load(), "env": env, "displays": displays::list(&app), "recording": { "active": active, "paused": paused }, "platform": "linux" })
         }
@@ -96,6 +103,18 @@ async fn call(app: AppHandle, window: WebviewWindow, ch: String, args: Vec<Value
             json!({ "settings": after, "failedKeys": failed, "gesture": *st.gesture.lock().unwrap() })
         }
         "recents" => Value::Array(items::recents().await),
+        "shot" => actions::do_screenshot(&app, capture::Rect::from_json(&arg(0)), false).await,
+        "region:pick" => {
+            let s = settings::load();
+            actions::hide_main(&app);
+            let mut init = if arg(0).is_object() { arg(0) } else { json!({}) };
+            for k in ["dim", "badge", "ratios"] { init[k] = s[k].clone(); }
+            let res = actions::pick_region(&app, init).await;
+            if res.is_null() { let _ = show_main(&app); } // on success the caller captures right away, so the window stays hidden
+            res
+        }
+        "overlay:init" => st.overlay.lock().unwrap().as_ref().map_or(Value::Null, |(init, _)| init.clone()),
+        "overlay:done" => { let r = arg(0); actions::overlay_done(&app, if r.is_null() { None } else { Some(r) }); Value::Null }
         "item:delete" => json!(items::item_path(&sarg(0)).is_some_and(|f| trash::delete(f).is_ok())),
         "item:reveal" => { if let Some(f) = items::item_path(&sarg(0)) { let _ = app.opener().reveal_item_in_dir(f); } Value::Null }
         "item:open" => match items::item_path(&sarg(0)) {
@@ -167,6 +186,8 @@ fn main() {
         .setup(|app| {
             let h = app.handle();
             items::sweep_thumbs();
+            capture::sweep_stale_tmp();
+            { let a = h.clone(); tauri::async_runtime::spawn(async move { let env = system::probe(&a).await; *a.state::<AppState>().env.lock().unwrap() = env; }); }
             watch_system(h);
             tray::create(h)?;
             keys::register(h);
@@ -185,7 +206,8 @@ fn main() {
         }
         // Last window gone: stay alive in the tray unless Quit was chosen or the tray setting is off.
         RunEvent::ExitRequested { code: None, api, .. } if !tray::QUITTING.load(Ordering::SeqCst) && settings::load()["tray"] == true => api.prevent_exit(),
-        RunEvent::Exit => { gestures::stop(); }
+        RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == "overlay" => actions::overlay_done(app, None),
+        RunEvent::Exit => { gestures::stop(); capture::cleanup_tmp(); }
         _ => {}
     });
 }
