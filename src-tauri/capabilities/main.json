@@ -1,9 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Main window: events (api.on) and window basics; everything else goes through the `call` command, which checks the window label.",
+  "description": "Windows that receive pushed events (api.on / tb.on*). Everything else goes through the `call` command, which checks the window label.",
   "windows": [
-    "main"
+    "main",
+    "toolbar",
+    "countdown"
   ],
   "permissions": [
     "core:event:default",

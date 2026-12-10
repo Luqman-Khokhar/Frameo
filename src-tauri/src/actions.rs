@@ -9,7 +9,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 const BRIDGE_OVERLAY: &str = include_str!("../bridge/overlay.js");
 
 /* (active, paused, elapsed ms) of the current recording. */
-pub fn rec_status(_app: &AppHandle) -> (bool, bool, u64) { (false, false, 0) }
+pub fn rec_status(_app: &AppHandle) -> (bool, bool, u64) { crate::recorder::status() }
 
 pub fn notify(title: &str, body: &str) { let _ = std::process::Command::new("notify-send").args(["-a", "Frameo", "-i", "frameo", title, body]).spawn(); }
 pub fn to_main(app: &AppHandle, ch: &str, payload: Value) { let _ = app.emit_to("main", ch, payload); }
@@ -40,7 +40,8 @@ pub async fn do_screenshot(app: &AppHandle, rect: Option<Rect>, quiet: bool) -> 
     if was_visible && !rec_active { hide_main(app); tokio::time::sleep(Duration::from_millis(450)).await; } // let the WM finish fading our windows out
     let dir = PathBuf::from(s["saveDir"].as_str().unwrap_or_default());
     let rect = rect.or_else(|| displays::current(app).rect);
-    let res = match capture::screenshot(app, rect, &dir, s["img"].as_str().unwrap_or("png"), None).await {
+    let base = if rec_active { crate::recording::base(app) } else { None };
+    let res = match capture::screenshot(app, rect, &dir, s["img"].as_str().unwrap_or("png"), base.as_deref()).await {
         Ok(p) => items::item_for(&p).await.ok_or_else(|| "The screenshot was not saved.".to_string()),
         Err(e) => Err(e),
     };
@@ -49,14 +50,14 @@ pub async fn do_screenshot(app: &AppHandle, rect: Option<Rect>, quiet: bool) -> 
         Ok(item) => {
             if quiet {
                 let _ = app.clipboard().write_text(crate::shell_path(item["path"].as_str().unwrap_or_default()));
-                if rec_active { tray::flash(app); } else { tray::saved(app); to_main(app, "recents-changed", Value::Null); if was_visible { let _ = show_main(app); } }
+                if rec_active { crate::recording::shot_feedback(app, true); } else { tray::saved(app); to_main(app, "recents-changed", Value::Null); if was_visible { let _ = show_main(app); } }
             } else if !rec_active { let _ = show_main(app); to_main(app, "captured", item.clone()); }
-            else { tray::flash(app); } // no notification while recording: the shell would draw it into the video
+            else { crate::recording::shot_feedback(app, true); } // no notification while recording: the shell would draw it into the video
             json!({ "item": item })
         }
         Err(e) => {
             let info = err_info(&e);
-            if rec_active {}
+            if rec_active { crate::recording::shot_feedback(app, false); }
             else if quiet { notify("Screenshot failed", &e); if was_visible { let _ = show_main(app); } }
             else { let _ = show_main(app); to_main(app, "capture-error", info.clone()); }
             info
@@ -114,9 +115,17 @@ async fn region_screenshot(app: &AppHandle) {
 
 pub fn shot_full(app: &AppHandle) { let a = app.clone(); tauri::async_runtime::spawn(async move { do_screenshot(&a, None, false).await; }); }
 pub fn shot_region(app: &AppHandle) { let a = app.clone(); tauri::async_runtime::spawn(async move { region_screenshot(&a).await; }); }
-pub fn rec_toggle(_app: &AppHandle) { eprintln!("frameo: recording not ported yet"); }
-pub fn pause_resume(_app: &AppHandle) {}
-pub fn stop(_app: &AppHandle) {}
+pub fn rec_toggle(app: &AppHandle) {
+    let a = app.clone();
+    tauri::async_runtime::spawn(async move { if crate::recorder::active() { crate::recording::stop(&a).await; } else { crate::recording::start(&a, None).await; } });
+}
+pub fn pause_resume(app: &AppHandle) { let a = app.clone(); tauri::async_runtime::spawn(async move { crate::recording::pause_resume(&a).await; }); }
+pub fn stop(app: &AppHandle) { let a = app.clone(); tauri::async_runtime::spawn(async move { crate::recording::stop(&a).await; }); }
+/* Toolbar camera: screenshot of the recorded area. */
+pub fn toolbar_shot(app: &AppHandle) {
+    let Some(r) = crate::recording::rect(app).filter(|_| crate::recorder::active()) else { return };
+    let a = app.clone(); tauri::async_runtime::spawn(async move { do_screenshot(&a, Some(r), false).await; });
+}
 pub fn paint_toggle(_app: &AppHandle) {}
 /* N-finger touchpad tap: quiet full-screen screenshot. */
 pub fn tap_shot(app: &AppHandle) {

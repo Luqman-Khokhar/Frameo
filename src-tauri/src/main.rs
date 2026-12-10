@@ -6,12 +6,14 @@ mod displays;
 mod gestures;
 mod items;
 mod keys;
+mod recorder;
+mod recording;
 mod settings;
 mod system;
 mod tray;
 
 use serde_json::{json, Value};
-use std::{collections::HashSet, fs, path::PathBuf, sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex}};
+use std::{collections::HashSet, fs, path::PathBuf, sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Arc, Mutex}};
 use tokio::sync::oneshot;
 use tauri::{webview::PageLoadEvent, AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_clipboard_manager::ClipboardExt;
@@ -26,6 +28,11 @@ pub struct AppState {
     pub env: Mutex<Value>,            // last system::probe(); Null until the first probe finishes
     pub busy: AtomicBool,             // a screenshot or recording start is in progress
     pub overlay: Mutex<Option<(Value, oneshot::Sender<Option<Value>>)>>, // pending region pick: init data + resolver
+    pub rec_base: Mutex<Option<PathBuf>>,      // clean snapshot taken before Frameo's windows were shown
+    pub rec_rect: Mutex<Option<capture::Rect>>, // recorded area (physical px)
+    pub rec_mode: Mutex<&'static str>,         // 'toolbar' | 'tray'
+    pub tick_gen: AtomicU64,                   // bumping it stops the 500 ms recording ticker
+    pub stop_lock: tokio::sync::Mutex<()>,
 }
 
 const BRIDGE_MAIN: &str = include_str!("../bridge/main.js");
@@ -51,8 +58,15 @@ pub fn show_main(app: &AppHandle) -> tauri::Result<()> {
 /* GTK grows a frameless window built at a fixed size by a phantom 32px titlebar. Re-applying the size once the window
    is mapped (first page load) sticks, so fixed-size windows are created resizable and locked here. */
 pub fn lock_size(w: &tauri::Window, lw: f64, lh: f64) {
-    let _ = w.set_size(tauri::LogicalSize::new(lw, lh));
-    let _ = w.set_resizable(false);
+    let apply = move |w: &tauri::Window| {
+        let z = Some(tauri::Size::Logical(tauri::LogicalSize::new(lw, lh)));
+        let _ = w.set_min_size(z); let _ = w.set_max_size(z); // fixed via size hints: set_resizable(false) lets GTK re-pad the window
+        let _ = w.set_size(tauri::LogicalSize::new(lw, lh));
+    };
+    apply(w);
+    // A page that loads before the window is mapped gets padded again on map: re-apply once it has settled.
+    let w = w.clone();
+    std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(250)); apply(&w); });
 }
 
 /* N-finger touchpad tap = quiet full screenshot. */
@@ -79,7 +93,12 @@ pub fn shell_path(p: &str) -> String {
 /* Every renderer request lands here, mirroring Electron's ipcMain.handle channels. Each window may use only its own channels. */
 #[tauri::command]
 async fn call(app: AppHandle, window: WebviewWindow, ch: String, args: Vec<Value>) -> Result<Value, String> {
-    let allowed = match window.label() { "main" => !ch.starts_with("overlay:"), "overlay" => ch.starts_with("overlay:"), _ => false };
+    let allowed = match window.label() {
+        "main" => !ch.starts_with("overlay:") && !ch.starts_with("toolbar:") && !ch.starts_with("paint:"),
+        "overlay" => ch.starts_with("overlay:"),
+        "toolbar" => ch.starts_with("toolbar:") || ch.starts_with("paint:"),
+        _ => false,
+    };
     if !allowed { return Err("forbidden".into()); }
     let arg = |i: usize| args.get(i).cloned().unwrap_or(Value::Null);
     let sarg = |i: usize| args.get(i).and_then(Value::as_str).unwrap_or_default().to_string();
@@ -112,6 +131,18 @@ async fn call(app: AppHandle, window: WebviewWindow, ch: String, args: Vec<Value
             let res = actions::pick_region(&app, init).await;
             if res.is_null() { let _ = show_main(&app); } // on success the caller captures right away, so the window stays hidden
             res
+        }
+        "rec:start" => recording::start(&app, capture::Rect::from_json(&arg(0))).await,
+        "rec:pause" | "rec:resume" => { recording::pause_resume(&app).await; Value::Null }
+        "rec:stop" => recording::stop(&app).await,
+        "toolbar:pause" => { actions::pause_resume(&app); Value::Null }
+        "toolbar:stop" => { actions::stop(&app); Value::Null }
+        "toolbar:shot" => { actions::toolbar_shot(&app); Value::Null }
+        "toolbar:drag" => { let _ = window.start_dragging(); Value::Null }
+        "toolbar:move" => {
+            let (x, y) = (arg(0).as_f64(), arg(1).as_f64());
+            if let (Some(x), Some(y)) = (x.filter(|v| v.is_finite()), y.filter(|v| v.is_finite())) { let _ = window.set_position(tauri::LogicalPosition::new(x.round(), y.round())); }
+            Value::Null
         }
         "overlay:init" => st.overlay.lock().unwrap().as_ref().map_or(Value::Null, |(init, _)| init.clone()),
         "overlay:done" => { let r = arg(0); actions::overlay_done(&app, if r.is_null() { None } else { Some(r) }); Value::Null }
@@ -159,6 +190,8 @@ async fn call(app: AppHandle, window: WebviewWindow, ch: String, args: Vec<Value
     })
 }
 
+static QUIT_STOPPED: AtomicBool = AtomicBool::new(false);
+
 /* Main-thread only: follow the GTK theme (tray + window icons) and monitor changes (Screen picker). */
 fn watch_system(app: &AppHandle) {
     use gtk::prelude::*;
@@ -204,10 +237,21 @@ fn main() {
             api.prevent_close();
             if let Some(w) = app.get_webview_window("main") { let _ = w.hide(); }
         }
+        // Quitting mid-recording must not lose the recording: stop + save first, then quit.
+        RunEvent::ExitRequested { api, .. } if recorder::active() && !QUIT_STOPPED.swap(true, Ordering::SeqCst) => {
+            api.prevent_exit();
+            tray::QUITTING.store(true, Ordering::SeqCst);
+            let a = app.clone();
+            tauri::async_runtime::spawn(async move { recording::stop(&a).await; a.exit(0); });
+        }
         // Last window gone: stay alive in the tray unless Quit was chosen or the tray setting is off.
         RunEvent::ExitRequested { code: None, api, .. } if !tray::QUITTING.load(Ordering::SeqCst) && settings::load()["tray"] == true => api.prevent_exit(),
         RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == "overlay" => actions::overlay_done(app, None),
-        RunEvent::Exit => { gestures::stop(); capture::cleanup_tmp(); }
+        RunEvent::Exit => {
+            gestures::stop(); recorder::kill();
+            if let Some(b) = app.state::<AppState>().rec_base.lock().unwrap().take() { let _ = fs::remove_file(b); }
+            capture::cleanup_tmp();
+        }
         _ => {}
     });
 }
