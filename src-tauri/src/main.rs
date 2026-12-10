@@ -1,13 +1,17 @@
 // Frameo on Tauri. Port of src/main.js, phase 1: main window, settings, environment, recents and item actions.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod actions;
 mod displays;
+mod gestures;
 mod items;
+mod keys;
 mod settings;
 mod system;
+mod tray;
 
 use serde_json::{json, Value};
-use std::{collections::HashSet, path::PathBuf, sync::Mutex};
-use tauri::{webview::PageLoadEvent, AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use std::{collections::HashSet, fs, path::PathBuf, sync::{atomic::Ordering, Arc, Mutex}};
+use tauri::{webview::PageLoadEvent, AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
@@ -16,6 +20,7 @@ use tauri_plugin_opener::OpenerExt;
 struct AppState {
     picked: Mutex<HashSet<PathBuf>>, // real paths the user chose in the compress file dialog
     save_as_dir: Mutex<Option<PathBuf>>,
+    gesture: Mutex<&'static str>, // 'ok' | 'off' | 'none' (no touchpad) | 'denied' (not in the input group)
 }
 
 const BRIDGE_MAIN: &str = include_str!("../bridge/main.js");
@@ -26,11 +31,11 @@ fn allow_assets(app: &AppHandle) {
     for k in ["saveDir", "compressDir"] { let _ = sc.allow_directory(settings::get_str(k), false); }
 }
 
-fn show_main(app: &AppHandle) -> tauri::Result<()> {
+pub fn show_main(app: &AppHandle) -> tauri::Result<()> {
     if let Some(w) = app.get_webview_window("main") { w.show()?; w.unminimize()?; return w.set_focus(); }
     allow_assets(app);
     WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("Frameo").inner_size(480.0, 690.0).maximizable(false).decorations(false)
+        .title("Frameo").icon(tray::window_icon())?.inner_size(480.0, 690.0).maximizable(false).decorations(false)
         .background_color(tauri::window::Color(0xF4, 0xF3, 0xF0, 0xFF))
         .initialization_script(BRIDGE_MAIN)
         .on_page_load(|w, p| if p.event() == PageLoadEvent::Finished { lock_size(&w.as_ref().window(), 480.0, 690.0) })
@@ -43,6 +48,22 @@ fn show_main(app: &AppHandle) -> tauri::Result<()> {
 fn lock_size(w: &tauri::Window, lw: f64, lh: f64) {
     let _ = w.set_size(tauri::LogicalSize::new(lw, lh));
     let _ = w.set_resizable(false);
+}
+
+/* N-finger touchpad tap = quiet full screenshot. */
+fn setup_gestures(app: &AppHandle) {
+    let n = settings::load()["tapShot"].as_u64().unwrap_or(0) as u8;
+    let g = if n == 0 { gestures::stop(); "off" } else { let a = app.clone(); gestures::start(n, Arc::new(move || actions::tap_shot(&a))) };
+    *app.state::<AppState>().gesture.lock().unwrap() = g;
+}
+fn set_autostart(on: bool) {
+    let dir = settings::home().join(".config").join("autostart");
+    let f = dir.join("frameo.desktop");
+    if !on { let _ = fs::remove_file(f); return; }
+    let exec = std::env::var("APPIMAGE").ok().filter(|s| !s.is_empty())
+        .or_else(|| std::env::current_exe().ok().map(|p| p.to_string_lossy().into_owned())).unwrap_or_else(|| "frameo".into());
+    let _ = fs::create_dir_all(&dir);
+    let _ = fs::write(f, format!("[Desktop Entry]\nType=Application\nName=Frameo\nExec=\"{exec}\" --hidden\nX-GNOME-Autostart-enabled=true\nIcon=frameo\n"));
 }
 
 /* Quoted for pasting into a shell. */
@@ -58,9 +79,22 @@ async fn call(app: AppHandle, window: WebviewWindow, ch: String, args: Vec<Value
     let sarg = |i: usize| args.get(i).and_then(Value::as_str).unwrap_or_default().to_string();
     let st = app.state::<AppState>();
     Ok(match ch.as_str() {
-        "state" => json!({ "settings": settings::load(), "env": system::probe(&app).await, "displays": displays::list(&app),
-                           "recording": { "active": false, "paused": false }, "platform": "linux" }),
-        "settings:save" => { let after = settings::save(&arg(0)); allow_assets(&app); json!({ "settings": after, "failedKeys": [] }) }
+        "state" => {
+            let mut env = system::probe(&app).await;
+            env["gesture"] = json!(*st.gesture.lock().unwrap());
+            let (active, paused, _) = actions::rec_status(&app);
+            json!({ "settings": settings::load(), "env": env, "displays": displays::list(&app), "recording": { "active": active, "paused": paused }, "platform": "linux" })
+        }
+        "settings:save" => {
+            let before = settings::load();
+            let after = settings::save(&arg(0));
+            allow_assets(&app);
+            if after["launch"] != before["launch"] { set_autostart(after["launch"].as_bool() == Some(true)); }
+            if after["tapShot"] != before["tapShot"] { setup_gestures(&app); }
+            let mut failed = vec![];
+            if arg(0).get("keys").is_some() { failed = keys::register(&app); tray::update(&app); }
+            json!({ "settings": after, "failedKeys": failed, "gesture": *st.gesture.lock().unwrap() })
+        }
         "recents" => Value::Array(items::recents().await),
         "item:delete" => json!(items::item_path(&sarg(0)).is_some_and(|f| trash::delete(f).is_ok())),
         "item:reveal" => { if let Some(f) = items::item_path(&sarg(0)) { let _ = app.opener().reveal_item_in_dir(f); } Value::Null }
@@ -106,18 +140,52 @@ async fn call(app: AppHandle, window: WebviewWindow, ch: String, args: Vec<Value
     })
 }
 
+/* Main-thread only: follow the GTK theme (tray + window icons) and monitor changes (Screen picker). */
+fn watch_system(app: &AppHandle) {
+    use gtk::prelude::*;
+    tray::set_dark(tray::gtk_dark());
+    if let Some(s) = gtk::Settings::default() {
+        let on_theme = { let a = app.clone(); move |_: &gtk::Settings| { tray::set_dark(tray::gtk_dark()); tray::refresh_icons(&a); } };
+        s.connect_gtk_theme_name_notify(on_theme.clone());
+        s.connect_gtk_application_prefer_dark_theme_notify(on_theme);
+    }
+    if let Some(scr) = gtk::gdk::Screen::default() {
+        let a = app.clone();
+        scr.connect_monitors_changed(move |_| { let _ = a.emit_to("main", "displays", displays::list(&a)); }); // plug/unplug: a vanished choice falls back to primary
+    }
+}
+
 fn main() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| { let _ = show_main(app); })) // must be first: a second launch just shows the window
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![call])
         .setup(|app| {
+            let h = app.handle();
             items::sweep_thumbs();
-            if !std::env::args().any(|a| a == "--hidden") { show_main(app.handle())?; }
+            watch_system(h);
+            tray::create(h)?;
+            keys::register(h);
+            setup_gestures(h);
+            if !std::env::args().any(|a| a == "--hidden") { show_main(h)?; } // autostart launches hidden, in the tray
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Frameo");
+        .build(tauri::generate_context!())
+        .expect("error while building Frameo");
+    app.run(|app, ev| match ev {
+        // Close-to-tray: with the tray setting on, closing the main window hides it.
+        RunEvent::WindowEvent { label, event: WindowEvent::CloseRequested { api, .. }, .. }
+            if label == "main" && !tray::QUITTING.load(Ordering::SeqCst) && settings::load()["tray"] == true => {
+            api.prevent_close();
+            if let Some(w) = app.get_webview_window("main") { let _ = w.hide(); }
+        }
+        // Last window gone: stay alive in the tray unless Quit was chosen or the tray setting is off.
+        RunEvent::ExitRequested { code: None, api, .. } if !tray::QUITTING.load(Ordering::SeqCst) && settings::load()["tray"] == true => api.prevent_exit(),
+        RunEvent::Exit => { gestures::stop(); }
+        _ => {}
+    });
 }
