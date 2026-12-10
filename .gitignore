@@ -10,3 +10,7 @@ native/xcap
 .claude/settings.local.json
 .claude/task.md
 CLAUDE.local.md
+src-tauri/target/
+src-tauri/gen/
+tauri-spike/src-tauri/target/
+tauri-spike/src-tauri/gen/

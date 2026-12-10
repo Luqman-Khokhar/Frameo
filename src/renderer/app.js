@@ -184,7 +184,7 @@ function render() {
 /* ---------- preview ---------- */
 function renderPreview() {
   const el = $('#preview'), it = S.preview; el.hidden = !it; if (!it) { el.innerHTML = ''; return; }
-  const url = 'file://' + encodeURI(it.path).replace(/#/g, '%23');
+  const url = api.fileUrl ? api.fileUrl(it.path) : 'file://' + encodeURI(it.path).replace(/#/g, '%23'); // Tauri serves files over its asset protocol
   el.innerHTML = `<div class="pv"><div class="pvh"><div class="n">${esc(it.name)}</div><button class="ic" data-act="pv-save" aria-label="Save as (Ctrl+S)" title="Save as… (Ctrl+S)">${ico('save', 16)}</button><button class="ic" data-act="pv-close" aria-label="Close preview">${ico('x', 16)}</button></div>
   <div class="pvm">${it.kind === 'rec' ? `<video src="${url}" controls preload="metadata"></video>` : `<img src="${url}" alt="">`}</div>
   <div class="pvi sub"><span class="tn">${it.kind === 'rec' ? 'Recording · ' + fmtDur(it.dur) : 'Screenshot'} · ${fmtSize(it.bytes)}</span><span>${ico('shield', 14)}Frameo’s controls aren’t in this capture</span></div>
