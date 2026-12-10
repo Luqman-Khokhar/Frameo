@@ -2,6 +2,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod actions;
 mod capture;
+mod compress;
+mod ffjob;
+mod live;
+mod videocut;
+mod windows;
+#[cfg(test)]
+mod tests;
 mod displays;
 mod gestures;
 mod items;
@@ -33,6 +40,9 @@ pub struct AppState {
     pub rec_mode: Mutex<&'static str>,         // 'toolbar' | 'tray'
     pub tick_gen: AtomicU64,                   // bumping it stops the 500 ms recording ticker
     pub stop_lock: tokio::sync::Mutex<()>,
+    pub compress_job: Mutex<Option<ffjob::Cancel>>,
+    pub paint_open: AtomicBool,
+    pub paint_up: AtomicBool,
 }
 
 const BRIDGE_MAIN: &str = include_str!("../bridge/main.js");
@@ -60,8 +70,9 @@ pub fn show_main(app: &AppHandle) -> tauri::Result<()> {
 pub fn lock_size(w: &tauri::Window, lw: f64, lh: f64) {
     let apply = move |w: &tauri::Window| {
         let z = Some(tauri::Size::Logical(tauri::LogicalSize::new(lw, lh)));
-        let _ = w.set_min_size(z); let _ = w.set_max_size(z); // fixed via size hints: set_resizable(false) lets GTK re-pad the window
+        let _ = w.set_min_size(None::<tauri::Size>); let _ = w.set_max_size(None::<tauri::Size>); // clear first: growing past an old max would be clamped
         let _ = w.set_size(tauri::LogicalSize::new(lw, lh));
+        let _ = w.set_min_size(z); let _ = w.set_max_size(z); // fixed via size hints: set_resizable(false) lets GTK re-pad the window
     };
     apply(w);
     // A page that loads before the window is mapped gets padded again on map: re-apply once it has settled.
@@ -91,12 +102,36 @@ pub fn shell_path(p: &str) -> String {
 }
 
 /* Every renderer request lands here, mirroring Electron's ipcMain.handle channels. Each window may use only its own channels. */
+/* Raw binary IPC for the annotate editor (image bytes are too big for JSON). */
+#[tauri::command]
+fn editor_bytes(window: WebviewWindow) -> Result<tauri::ipc::Response, String> {
+    if window.label() != "editor" { return Err("forbidden".into()); }
+    windows::editor_bytes().map(tauri::ipc::Response::new)
+}
+fn raw(req: &tauri::ipc::Request<'_>) -> Vec<u8> { match req.body() { tauri::ipc::InvokeBody::Raw(b) => b.clone(), _ => vec![] } }
+#[tauri::command]
+async fn editor_save(app: AppHandle, window: WebviewWindow, request: tauri::ipc::Request<'_>) -> Result<Value, String> {
+    if window.label() != "editor" { return Err("forbidden".into()); }
+    let data = raw(&request);
+    Ok(windows::editor_save(&app, data).await)
+}
+#[tauri::command]
+async fn editor_copy(app: AppHandle, window: WebviewWindow, request: tauri::ipc::Request<'_>) -> Result<Value, String> {
+    if window.label() != "editor" { return Err("forbidden".into()); }
+    let data = raw(&request);
+    Ok(windows::editor_copy(&app, data).await)
+}
+
 #[tauri::command]
 async fn call(app: AppHandle, window: WebviewWindow, ch: String, args: Vec<Value>) -> Result<Value, String> {
     let allowed = match window.label() {
-        "main" => !ch.starts_with("overlay:") && !ch.starts_with("toolbar:") && !ch.starts_with("paint:"),
+        "main" => !["overlay:", "toolbar:", "paint:", "trim:", "editor:", "live:", "livetext:"].iter().any(|p| ch.starts_with(p)),
         "overlay" => ch.starts_with("overlay:"),
         "toolbar" => ch.starts_with("toolbar:") || ch.starts_with("paint:"),
+        "trim" => ch.starts_with("trim:"),
+        "editor" => ch.starts_with("editor:"),
+        "live" => ch.starts_with("live:"),
+        "livetext" => ch.starts_with("livetext:"),
         _ => false,
     };
     if !allowed { return Err("forbidden".into()); }
@@ -138,6 +173,67 @@ async fn call(app: AppHandle, window: WebviewWindow, ch: String, args: Vec<Value
         "toolbar:pause" => { actions::pause_resume(&app); Value::Null }
         "toolbar:stop" => { actions::stop(&app); Value::Null }
         "toolbar:shot" => { actions::toolbar_shot(&app); Value::Null }
+        "paint:toggle" => { actions::paint_toggle(&app); Value::Null }
+        "paint:cmd" => {
+            let c = sarg(0);
+            if st.paint_open.load(Ordering::SeqCst) && ["tool", "color", "width", "undo", "redo", "clear"].contains(&c.as_str()) { live::send(&app, &c, arg(1)); }
+            Value::Null
+        }
+        "live:text" => { live::text(&app, arg(0)).await; Value::Null }
+        "live:down" => { live::down(&app); Value::Null }
+        "livetext:done" => { live::text_done(&app, &sarg(0)); Value::Null }
+        "editor:meta" => windows::editor_meta(),
+        "editor:open" => actions::open_editor(&app, &sarg(0)),
+        c if c.starts_with("trim:") && window.label() == "trim" => windows::trim_call(&app, c, arg(0)).await,
+        "trim:open" => {
+            let Some(f) = items::video_path(&sarg(0)) else { return Ok(json!({ "error": "file" })) };
+            if recorder::active() { return Ok(json!({ "error": "recording" })); }
+            if windows::trim_busy() { return Ok(json!({ "error": "busy" })); }
+            // results go beside the source only when Frameo manages it or the user picked it; anything else (a dropped file) goes to the Compress folder
+            let beside = st.picked.lock().unwrap().contains(&f) || items::item_path(&f.to_string_lossy()).is_some();
+            let out = if beside { f.parent().map(PathBuf::from).unwrap_or_default() } else { PathBuf::from(settings::get_str("compressDir")) };
+            windows::open_trim(&app, f, out)
+        }
+        "compress:probe" => {
+            let Some(src) = items::video_path(&sarg(0)) else { return Ok(json!({ "error": "Not a readable video file." })) };
+            match compress::probe(&src).await {
+                Ok(i) => { let mut plans = serde_json::Map::new(); for k in compress::KEYS { plans.insert(k.into(), compress::plan_json(&i, k)); } json!({ "info": compress::info_json(&i), "plans": plans }) }
+                Err(e) => json!({ "error": e }),
+            }
+        }
+        "compress:start" => {
+            if recorder::active() { return Ok(json!({ "error": "recording" })); }
+            if st.compress_job.lock().unwrap().is_some() { return Ok(json!({ "error": "busy" })); }
+            let out_dir = PathBuf::from(settings::get_str("compressDir"));
+            let Some(src) = items::video_path(&sarg(0)) else { return Ok(json!({ "error": "plan", "message": "Not a readable video file." })) };
+            let info = match compress::probe(&src).await { Ok(i) => i, Err(e) => return Ok(json!({ "error": "plan", "message": e })) };
+            let pl = match compress::plan(&info, &sarg(1)) { Ok(p) => p, Err(r) => return Ok(json!({ "error": "plan", "message": r })) };
+            if let Err((code, m)) = compress::preflight(&pl, &out_dir) { return Ok(json!({ "error": code, "message": m })); }
+            let replace = arg(2) == true;
+            let cancel = ffjob::Cancel::default();
+            *st.compress_job.lock().unwrap() = Some(cancel.clone());
+            let app2 = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let a = app2.clone();
+                let r = compress::run(&info, &pl, &out_dir, &cancel, |p| actions::to_main(&a, "compress:progress", p)).await;
+                let d = match r {
+                    Ok((path, bytes)) => {
+                        let st = app2.state::<AppState>();
+                        let may = st.picked.lock().unwrap().contains(&info.file) || items::item_path(&info.file.to_string_lossy()).is_some();
+                        let trashed = replace && may && trash::delete(&info.file).is_ok();
+                        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        actions::notify("Compression finished", &name);
+                        json!({ "path": path, "name": name, "bytes": bytes, "origBytes": info.bytes, "trashed": trashed })
+                    }
+                    Err(ffjob::JobErr::Cancelled) => json!({ "cancelled": true }),
+                    Err(ffjob::JobErr::Msg(m)) => json!({ "error": "failed", "message": m }),
+                };
+                *app2.state::<AppState>().compress_job.lock().unwrap() = None;
+                actions::to_main(&app2, "compress:done", d);
+            });
+            json!({ "started": true })
+        }
+        "compress:cancel" => { if let Some(c) = st.compress_job.lock().unwrap().as_ref() { c.cancel(); } Value::Null }
         "toolbar:drag" => { let _ = window.start_dragging(); Value::Null }
         "toolbar:move" => {
             let (x, y) = (arg(0).as_f64(), arg(1).as_f64());
@@ -215,7 +311,7 @@ fn main() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![call])
+        .invoke_handler(tauri::generate_handler![call, editor_bytes, editor_save, editor_copy])
         .setup(|app| {
             let h = app.handle();
             items::sweep_thumbs();
@@ -241,14 +337,21 @@ fn main() {
         RunEvent::ExitRequested { api, .. } if recorder::active() && !QUIT_STOPPED.swap(true, Ordering::SeqCst) => {
             api.prevent_exit();
             tray::QUITTING.store(true, Ordering::SeqCst);
+            if let Some(c) = app.state::<AppState>().compress_job.lock().unwrap().as_ref() { c.cancel(); }
+            windows::trim_cancel();
             let a = app.clone();
             tauri::async_runtime::spawn(async move { recording::stop(&a).await; a.exit(0); });
         }
         // Last window gone: stay alive in the tray unless Quit was chosen or the tray setting is off.
         RunEvent::ExitRequested { code: None, api, .. } if !tray::QUITTING.load(Ordering::SeqCst) && settings::load()["tray"] == true => api.prevent_exit(),
         RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == "overlay" => actions::overlay_done(app, None),
+        RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == "trim" => windows::trim_closed(),
+        RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == "editor" => windows::editor_closed(),
+        // The WM keeps the ink overlay above the toolbar: follow the toolbar's rect so it stays clickable while drawing.
+        RunEvent::WindowEvent { label, event: WindowEvent::Moved(_), .. } if label == "toolbar" && app.state::<AppState>().paint_open.load(Ordering::SeqCst) => live::set_cut(app, "toolbar", recording::toolbar_rect(app)),
         RunEvent::Exit => {
-            gestures::stop(); recorder::kill();
+            gestures::stop(); recorder::kill(); windows::trim_cancel();
+            if let Some(c) = app.state::<AppState>().compress_job.lock().unwrap().as_ref() { c.cancel(); }
             if let Some(b) = app.state::<AppState>().rec_base.lock().unwrap().take() { let _ = fs::remove_file(b); }
             capture::cleanup_tmp();
         }

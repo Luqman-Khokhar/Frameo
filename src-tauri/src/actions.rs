@@ -37,7 +37,8 @@ pub async fn do_screenshot(app: &AppHandle, rect: Option<Rect>, quiet: bool) -> 
     let s = settings::load();
     let rec_active = rec_status(app).0;
     let was_visible = main_visible(app);
-    if was_visible && !rec_active { hide_main(app); tokio::time::sleep(Duration::from_millis(450)).await; } // let the WM finish fading our windows out
+    let others = !rec_active && crate::windows::hide_others(app); // Frameo windows stay out of captures
+    if (was_visible || others) && !rec_active { if was_visible { hide_main(app); } tokio::time::sleep(Duration::from_millis(450)).await; } // let the WM finish fading our windows out
     let dir = PathBuf::from(s["saveDir"].as_str().unwrap_or_default());
     let rect = rect.or_else(|| displays::current(app).rect);
     let base = if rec_active { crate::recording::base(app) } else { None };
@@ -46,12 +47,16 @@ pub async fn do_screenshot(app: &AppHandle, rect: Option<Rect>, quiet: bool) -> 
         Err(e) => Err(e),
     };
     st.busy.store(false, Ordering::SeqCst);
+    if !rec_active { crate::windows::restore_others(app); }
     match res {
         Ok(item) => {
             if quiet {
                 let _ = app.clipboard().write_text(crate::shell_path(item["path"].as_str().unwrap_or_default()));
                 if rec_active { crate::recording::shot_feedback(app, true); } else { tray::saved(app); to_main(app, "recents-changed", Value::Null); if was_visible { let _ = show_main(app); } }
-            } else if !rec_active { let _ = show_main(app); to_main(app, "captured", item.clone()); }
+            } else if !rec_active {
+                let _ = show_main(app); to_main(app, "captured", item.clone());
+                if s["editAfterShot"] == true { open_editor(app, item["path"].as_str().unwrap_or_default()); }
+            }
             else { crate::recording::shot_feedback(app, true); } // no notification while recording: the shell would draw it into the video
             json!({ "item": item })
         }
@@ -88,7 +93,7 @@ pub async fn pick_region(app: &AppHandle, mut init: Value) -> Value {
             let _ = win.set_focus();
         })
         .build();
-    if built.is_err() { st.overlay.lock().unwrap().take(); return Value::Null; }
+    match &built { Ok(w) => crate::lock_size(&w.as_ref().window(), bw, bh), Err(_) => { st.overlay.lock().unwrap().take(); return Value::Null; } }
     let res = rx.await.ok().flatten();
     if let Some(w) = app.get_webview_window("overlay") { let _ = w.destroy(); }
     let Some(res) = res else { return Value::Null };
@@ -126,7 +131,16 @@ pub fn toolbar_shot(app: &AppHandle) {
     let Some(r) = crate::recording::rect(app).filter(|_| crate::recorder::active()) else { return };
     let a = app.clone(); tauri::async_runtime::spawn(async move { do_screenshot(&a, Some(r), false).await; });
 }
-pub fn paint_toggle(_app: &AppHandle) {}
+pub fn paint_toggle(app: &AppHandle) { let a = app.clone(); tauri::async_runtime::spawn(async move { crate::recording::paint_toggle(&a).await; }); }
+/* Annotate a screenshot from the save folder. */
+pub fn open_editor(app: &AppHandle, p: &str) -> Value {
+    if crate::recorder::active() { return json!({ "error": "recording" }); }
+    let ok = items::real_of(p).filter(|f| {
+        let name = f.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        f.parent() == items::real_of(&settings::get_str("saveDir")).as_deref() && name.starts_with("Screenshot ") && items::is_image(f)
+    });
+    match ok { Some(f) => crate::windows::open_editor(app, f), None => json!({ "error": "file" }) }
+}
 /* N-finger touchpad tap: quiet full-screen screenshot. */
 pub fn tap_shot(app: &AppHandle) {
     if app.state::<AppState>().busy.load(Ordering::SeqCst) { return; }

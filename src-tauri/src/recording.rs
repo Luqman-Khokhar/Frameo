@@ -36,6 +36,7 @@ async fn open_floating(app: &AppHandle, label: &str, url: &str, title: &str, x: 
             if let Some(t) = tx.lock().unwrap().take() { let _ = t.send(()); }
         })
         .build().map_err(|e| e.to_string())?;
+    crate::lock_size(&win.as_ref().window(), w, h); // before the page loads, so it lays out at the final size
     let _ = tokio::time::timeout(Duration::from_secs(5), rx).await;
     tokio::time::sleep(Duration::from_millis(120)).await; // let the page's event listeners register
     Ok(win)
@@ -63,7 +64,45 @@ async fn create_toolbar(app: &AppHandle) -> Result<(), String> {
     open_floating(app, "toolbar", "toolbar.html", "Frameo toolbar", x, y, TB_W, TB_H).await.map(|_| ())
 }
 pub fn close_toolbar(app: &AppHandle) {
+    crate::live::destroy(app);
+    app.state::<AppState>().paint_open.store(false, Ordering::SeqCst);
     if let Some(w) = app.get_webview_window("toolbar") { let _ = w.destroy(); }
+}
+pub const TB_PH: f64 = 88.0; // live-drawing palette height, shown above/below the bar
+pub const TB_GAP: f64 = 6.0;
+/* Toolbar bounds in DIPs. */
+pub fn toolbar_rect(app: &AppHandle) -> Option<(f64, f64, f64, f64)> {
+    let w = app.get_webview_window("toolbar")?;
+    let s = w.scale_factor().unwrap_or(1.0);
+    let (p, z) = (w.outer_position().ok()?, w.outer_size().ok()?);
+    Some((p.x as f64 / s, p.y as f64 / s, z.width as f64 / s, z.height as f64 / s))
+}
+/* Live drawing while recording: the toolbar pencil / shortcut opens the palette and lets the user draw on screen; off keeps the ink visible but click-through. */
+pub async fn paint_toggle(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    if !recorder::active() || *st.rec_mode.lock().unwrap() != "toolbar" { return; }
+    let (Some(tb), Some((x, y, _, _))) = (app.get_webview_window("toolbar"), toolbar_rect(app)) else { return };
+    let extra = TB_PH + TB_GAP;
+    let open = !st.paint_open.load(Ordering::SeqCst);
+    let win = tb.as_ref().window();
+    let d = displays::current(app).display["bounds"].clone();
+    let f = |k: &str| d[k].as_f64().unwrap_or(0.0);
+    if open {
+        let up = y + TB_H / 2.0 > f("y") + f("height") / 2.0;
+        st.paint_up.store(up, Ordering::SeqCst);
+        crate::lock_size(&win, TB_W, TB_H + extra);
+        let _ = tb.set_position(LogicalPosition::new(x, if up { y - extra } else { y }));
+    } else {
+        let up = st.paint_up.load(Ordering::SeqCst);
+        crate::lock_size(&win, TB_W, TB_H);
+        let _ = tb.set_position(LogicalPosition::new(x, if up { y + extra } else { y }));
+    }
+    st.paint_open.store(open, Ordering::SeqCst);
+    let _ = app.emit_to("toolbar", "paint", json!({ "open": open, "up": st.paint_up.load(Ordering::SeqCst) }));
+    crate::live::set_display(app, (f("x"), f("y"), f("width"), f("height")));
+    crate::live::set_draw(app, open).await;
+    tokio::time::sleep(Duration::from_millis(300)).await; // let the resize settle before punching the toolbar out of the overlay
+    crate::live::set_cut(app, "toolbar", toolbar_rect(app)); // it stays clickable while drawing
 }
 
 /* Is the toolbar's invisible canary pixel (#252421) in a fresh frame? */
@@ -119,13 +158,15 @@ pub async fn start(app: &AppHandle, rect_in: Option<Rect>) -> Value {
     if let Some(b) = blocked(app) { return json!({ "error": b }); }
     if recorder::active() { return json!({ "error": "busy" }); }
     let st = app.state::<AppState>();
+    if st.compress_job.lock().unwrap().is_some() || crate::windows::trim_busy() { return json!({ "error": "compressing" }); }
     st.busy.store(true, Ordering::SeqCst);
     let s = settings::load();
     let res: Result<Value, String> = async {
         hide_main(app);
+        crate::windows::hide_others(app);
         let rect = rect_in.or_else(|| displays::current(app).rect);
         let cd = s["cd"].as_u64().unwrap_or(0);
-        if cd > 0 { if !countdown(app, cd).await { let _ = show_main(app); return Ok(json!({ "cancelled": true })); } }
+        if cd > 0 { if !countdown(app, cd).await { let _ = show_main(app); crate::windows::restore_others(app); return Ok(json!({ "cancelled": true })); } }
         else { tokio::time::sleep(Duration::from_millis(450)).await; }
         let base = capture::tmp("base.raw");
         let raw = capture::tmp("first.raw");
@@ -157,7 +198,7 @@ pub async fn start(app: &AppHandle, rect_in: Option<Rect>) -> Value {
         Ok(json!({ "ok": true, "mode": mode, "note": note, "audio": n_audio }))
     }.await;
     st.busy.store(false, Ordering::SeqCst);
-    res.unwrap_or_else(|e| { close_toolbar(app); let _ = show_main(app); let info = err_info(&e); to_main(app, "capture-error", info.clone()); info })
+    res.unwrap_or_else(|e| { close_toolbar(app); let _ = show_main(app); crate::windows::restore_others(app); let info = err_info(&e); to_main(app, "capture-error", info.clone()); info })
 }
 
 pub async fn pause_resume(app: &AppHandle) {
@@ -182,7 +223,7 @@ pub async fn stop(app: &AppHandle) -> Value {
     if let Some(b) = st.rec_base.lock().unwrap().take() { let _ = std::fs::remove_file(b); }
     *st.rec_rect.lock().unwrap() = None;
     let res = match res { Ok(Some((p, _))) => items::item_for(&p).await.ok_or_else(|| "The recording was not saved.".to_string()), Ok(None) => return Value::Null, Err(e) => Err(e) };
-    if !quitting { let _ = show_main(app); }
+    if !quitting { let _ = show_main(app); crate::windows::restore_others(app); }
     match res {
         Ok(item) => { to_main(app, "captured", item.clone()); json!({ "item": item }) }
         Err(e) => { let info = err_info(&e); to_main(app, "capture-error", info.clone()); info }
