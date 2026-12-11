@@ -5,6 +5,7 @@ mod capture;
 mod compress;
 mod ffjob;
 mod live;
+mod meters;
 mod videocut;
 mod windows;
 #[cfg(test)]
@@ -72,8 +73,20 @@ pub fn show_main(app: &AppHandle) -> tauri::Result<()> {
         .background_color(tauri::window::Color(0xF4, 0xF3, 0xF0, 0xFF))
         .initialization_script(BRIDGE_MAIN)
         .on_page_load(|w, p| if p.event() == PageLoadEvent::Finished { lock_size(&w.as_ref().window(), 480.0, 690.0) })
-        .build()?;
-    Ok(())
+        .build()?
+        .with_webview(allow_mic_meters)
+}
+/* Audio level meters in the main window use getUserMedia: WebKitGTK ships media streams off and denies the permission.
+   Turn it on for this window only and grant audio capture; camera requests stay denied. */
+fn allow_mic_meters(wv: tauri::webview::PlatformWebview) {
+    use webkit2gtk::{glib::prelude::*, PermissionRequestExt, SettingsExt, WebViewExt};
+    let v = wv.inner();
+    if let Some(s) = WebViewExt::settings(&v) { s.set_enable_media_stream(true); }
+    v.connect_permission_request(|_, req| {
+        let Some(m) = req.downcast_ref::<webkit2gtk::UserMediaPermissionRequest>() else { return false };
+        if m.property::<bool>("is-for-audio-device") && !m.property::<bool>("is-for-video-device") { req.allow(); } else { req.deny(); }
+        true
+    });
 }
 
 /* GTK grows a frameless window built at a fixed size by a phantom 32px titlebar. Re-applying the size once the window
@@ -195,6 +208,9 @@ async fn call(app: AppHandle, window: WebviewWindow, ch: String, args: Vec<Value
         "live:down" => { live::down(&app); Value::Null }
         "livetext:done" => { live::text_done(&app, &sarg(0)); Value::Null }
         "editor:meta" => windows::editor_meta(),
+        "meter:monitors" => meters::monitors(&app),
+        "meter:start" => meters::start(&app, &sarg(0)),
+        "meter:stop" => { if let Some(id) = arg(0).as_u64() { meters::stop(id); } Value::Null }
         "onboard:open" => { windows::open_onboard(&app); json!(true) }
         "onboard:init" => windows::onboard_init(*st.gesture.lock().unwrap()),
         "onboard:done" => { if let Some(w) = app.get_webview_window("onboard") { let _ = w.destroy(); } Value::Null }
@@ -372,7 +388,7 @@ fn main() {
         // The WM keeps the ink overlay above the toolbar: follow the toolbar's rect so it stays clickable while drawing.
         RunEvent::WindowEvent { label, event: WindowEvent::Moved(_), .. } if label == "toolbar" && app.state::<AppState>().paint_open.load(Ordering::SeqCst) => live::set_cut(app, "toolbar", recording::toolbar_rect(app)),
         RunEvent::Exit => {
-            gestures::stop(); recorder::kill(); windows::trim_cancel();
+            gestures::stop(); recorder::kill(); windows::trim_cancel(); meters::stop_all();
             if let Some(c) = app.state::<AppState>().compress_job.lock().unwrap().as_ref() { c.cancel(); }
             if let Some(b) = app.state::<AppState>().rec_base.lock().unwrap().take() { let _ = fs::remove_file(b); }
             capture::cleanup_tmp();

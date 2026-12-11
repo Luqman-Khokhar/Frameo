@@ -1092,6 +1092,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tokio",
  "trash",
+ "webkit2gtk",
 ]
 
 [[package]]

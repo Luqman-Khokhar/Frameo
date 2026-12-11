@@ -14,6 +14,26 @@
     on: (ch, fn) => { window.__TAURI__.event.listen(ch, (e) => fn(e.payload)); }
   };
   Object.defineProperty(window, 'frameo', { value: Object.freeze(api) });
+  // Level meters: WebKitGTK lists microphones only, so each output device's monitor is added as a synthetic input
+  // ("Monitor of <device>", as Chromium names it) whose stream is a square wave scaled by peaks read in Rust (meters.rs).
+  const md = navigator.mediaDevices;
+  if (md) {
+    const enumOrig = md.enumerateDevices.bind(md), gumOrig = md.getUserMedia.bind(md), feeds = new Map();
+    window.__TAURI__.event.listen('meter', (e) => { const f = feeds.get(e.payload.id); if (f) f.gain.gain.setTargetAtTime(e.payload.v, f.ctx.currentTime, 0.015); });
+    md.enumerateDevices = async () => [...await enumOrig(), ...((await inv('meter:monitors')()) || []).map((s) => ({ kind: 'audioinput', deviceId: 'frameo-mon:' + s.name, groupId: '', label: 'Monitor of ' + s.description, toJSON() { return this; } }))];
+    md.getUserMedia = async (c) => {
+      const want = c && c.audio && c.audio.deviceId && c.audio.deviceId.exact;
+      if (typeof want !== 'string' || !want.startsWith('frameo-mon:')) return gumOrig(c);
+      const r = await inv('meter:start')(want.slice(11));
+      if (!r || r.error) throw new DOMException('Monitor unavailable', 'NotFoundError');
+      const ctx = new AudioContext(), osc = ctx.createOscillator(), gain = ctx.createGain(), dest = ctx.createMediaStreamDestination();
+      osc.type = 'square'; osc.frequency.value = 100; gain.gain.value = 0; osc.connect(gain).connect(dest); osc.start();
+      feeds.set(r.id, { ctx, gain });
+      const stream = dest.stream;
+      for (const t of stream.getTracks()) { const stop = t.stop.bind(t); t.stop = () => { stop(); feeds.delete(r.id); inv('meter:stop')(r.id); ctx.close(); }; }
+      return stream;
+    };
+  }
   addEventListener('DOMContentLoaded', () => {
     // Native file drops arrive as Tauri events; replay them as the DOM drag events app.js listens for.
     const ev = window.__TAURI__.event;
