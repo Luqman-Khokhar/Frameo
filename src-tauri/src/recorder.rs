@@ -62,7 +62,14 @@ fn start_segment(r: &mut Rec, helper_bin: &str, on_lost: impl Fn(String) + Send 
 }
 /* Owns both children. Exits we did not ask for (end_segment clears cur first) mean the recording is dead: report instead of ticking on over nothing. */
 fn watch(id: u64, mut helper: Child, ff: &mut Child, tx: mpsc::Sender<()>, herr: PathBuf, ferr: PathBuf, on_lost: impl Fn(String)) {
-    let code = ff.wait().ok();
+    // Watch both: with audio inputs ffmpeg never ends on its own when the video pipe closes, so a dead helper must
+    // stop it (SIGINT lets ffmpeg finalize the segment) instead of recording a frozen picture over live audio.
+    let mut helper_gone = false;
+    let code = loop {
+        match ff.try_wait() { Ok(Some(s)) => break Some(s), Err(_) => break None, Ok(None) => {} }
+        if !helper_gone && matches!(helper.try_wait(), Ok(Some(_))) { helper_gone = true; sig(ff.id(), libc::SIGINT); }
+        std::thread::sleep(Duration::from_millis(100));
+    };
     kill_helper(helper.id());
     let _ = helper.wait();
     let _ = tx.send(());
@@ -76,7 +83,8 @@ fn watch(id: u64, mut helper: Child, ff: &mut Child, tx: mpsc::Sender<()>, herr:
     if lost {
         let tail = |p: &PathBuf| fs::read_to_string(p).unwrap_or_default().trim().chars().rev().take(200).collect::<Vec<_>>().into_iter().rev().collect::<String>();
         let why = Some(tail(&herr)).filter(|s| !s.is_empty()).or_else(|| Some(tail(&ferr)).filter(|s| !s.is_empty()))
-            .unwrap_or_else(|| format!("ffmpeg exited unexpectedly ({})", code.and_then(|c| c.code()).map_or("signal".into(), |c| c.to_string())));
+            .unwrap_or_else(|| if helper_gone { "The screen capture helper stopped unexpectedly.".into() }
+                else { format!("ffmpeg exited unexpectedly ({})", code.and_then(|c| c.code()).map_or("signal".into(), |c| c.to_string())) });
         on_lost(why);
     }
 }
