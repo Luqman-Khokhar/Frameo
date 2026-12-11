@@ -41,6 +41,15 @@
         ],
         "createdAt": "2026-12-10T14:09:49.399Z",
         "reason": "Claude triage: pulse marks a live recording in progress (real state); file is a verbatim spike copy of src/renderer/toolbar.html"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "src/renderer/trim/trim.html"
+        ],
+        "createdAt": "2026-12-10T16:55:20.644Z",
+        "reason": "Claude triage: .segwrap is a segmented-control track (2px inset by design, shared with main window); its buttons carry their own padding"
       }
     ]
   }

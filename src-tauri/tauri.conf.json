@@ -18,9 +18,31 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
+    "targets": [
+      "deb",
+      "appimage"
+    ],
     "icon": [
       "icons/icon.png"
-    ]
+    ],
+    "category": "Utility",
+    "shortDescription": "Screenshots and screen recording",
+    "longDescription": "Screenshots and screen recordings for Linux, fully offline.",
+    "resources": {
+      "../native/xcap": "bin/xcap"
+    },
+    "linux": {
+      "deb": {
+        "depends": [
+          "ffmpeg",
+          "pulseaudio-utils",
+          "libx11-6"
+        ]
+      },
+      "appimage": {
+        "bundleMediaFramework": true
+      }
+    }
   }
 }

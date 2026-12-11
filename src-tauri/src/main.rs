@@ -53,6 +53,17 @@ fn allow_assets(app: &AppHandle) {
     for k in ["saveDir", "compressDir"] { let _ = sc.allow_directory(settings::get_str(k), false); }
 }
 
+/* Opening Frameo (launch, second instance, tray): the first run shows the welcome tour before the main window,
+   unless the system is blocked (Wayland, no helper, no ffmpeg), where the main window and its banner come first. */
+pub fn show_entry(app: &AppHandle) {
+    if app.get_webview_window("main").is_none() {
+        if app.get_webview_window("onboard").is_some() { return windows::open_onboard(app); }
+        let env = app.state::<AppState>().env.lock().unwrap().clone();
+        let blocked = env["wayland"] == true || env["helper"] == false || env["ffmpeg"] == false;
+        if settings::load()["onboarded"] != true && !blocked { return windows::open_onboard(app); }
+    }
+    let _ = show_main(app);
+}
 pub fn show_main(app: &AppHandle) -> tauri::Result<()> {
     if let Some(w) = app.get_webview_window("main") { w.show()?; w.unminimize()?; return w.set_focus(); }
     allow_assets(app);
@@ -125,10 +136,11 @@ async fn editor_copy(app: AppHandle, window: WebviewWindow, request: tauri::ipc:
 #[tauri::command]
 async fn call(app: AppHandle, window: WebviewWindow, ch: String, args: Vec<Value>) -> Result<Value, String> {
     let allowed = match window.label() {
-        "main" => !["overlay:", "toolbar:", "paint:", "trim:", "editor:", "live:", "livetext:"].iter().any(|p| ch.starts_with(p)),
+        "main" => !["overlay:", "toolbar:", "paint:", "trim:", "onboard:init", "onboard:done", "editor:", "live:", "livetext:"].iter().any(|p| ch.starts_with(p)),
         "overlay" => ch.starts_with("overlay:"),
         "toolbar" => ch.starts_with("toolbar:") || ch.starts_with("paint:"),
         "trim" => ch.starts_with("trim:"),
+        "onboard" => ch.starts_with("onboard:"),
         "editor" => ch.starts_with("editor:"),
         "live" => ch.starts_with("live:"),
         "livetext" => ch.starts_with("livetext:"),
@@ -183,6 +195,9 @@ async fn call(app: AppHandle, window: WebviewWindow, ch: String, args: Vec<Value
         "live:down" => { live::down(&app); Value::Null }
         "livetext:done" => { live::text_done(&app, &sarg(0)); Value::Null }
         "editor:meta" => windows::editor_meta(),
+        "onboard:open" => { windows::open_onboard(&app); json!(true) }
+        "onboard:init" => windows::onboard_init(*st.gesture.lock().unwrap()),
+        "onboard:done" => { if let Some(w) = app.get_webview_window("onboard") { let _ = w.destroy(); } Value::Null }
         "editor:open" => actions::open_editor(&app, &sarg(0)),
         c if c.starts_with("trim:") && window.label() == "trim" => windows::trim_call(&app, c, arg(0)).await,
         "trim:open" => {
@@ -305,7 +320,7 @@ fn watch_system(app: &AppHandle) {
 
 fn main() {
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| { let _ = show_main(app); })) // must be first: a second launch just shows the window
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show_entry(app))) // must be first: a second launch just shows the window
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -316,12 +331,15 @@ fn main() {
             let h = app.handle();
             items::sweep_thumbs();
             capture::sweep_stale_tmp();
-            { let a = h.clone(); tauri::async_runtime::spawn(async move { let env = system::probe(&a).await; *a.state::<AppState>().env.lock().unwrap() = env; }); }
+            let hidden = std::env::args().any(|a| a == "--hidden"); // autostart launches hidden, in the tray
+            { let a = h.clone(); tauri::async_runtime::spawn(async move {
+                let env = system::probe(&a).await; *a.state::<AppState>().env.lock().unwrap() = env;
+                if !hidden { let b = a.clone(); let _ = a.run_on_main_thread(move || show_entry(&b)); } // the tour needs the env verdict first
+            }); }
             watch_system(h);
             tray::create(h)?;
             keys::register(h);
             setup_gestures(h);
-            if !std::env::args().any(|a| a == "--hidden") { show_main(h)?; } // autostart launches hidden, in the tray
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -347,6 +365,10 @@ fn main() {
         RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == "overlay" => actions::overlay_done(app, None),
         RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == "trim" => windows::trim_closed(),
         RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == "editor" => windows::editor_closed(),
+        RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == "onboard" => {
+            settings::save(&json!({ "onboarded": true }));
+            if !tray::QUITTING.load(Ordering::SeqCst) { let _ = show_main(app); }
+        }
         // The WM keeps the ink overlay above the toolbar: follow the toolbar's rect so it stays clickable while drawing.
         RunEvent::WindowEvent { label, event: WindowEvent::Moved(_), .. } if label == "toolbar" && app.state::<AppState>().paint_open.load(Ordering::SeqCst) => live::set_cut(app, "toolbar", recording::toolbar_rect(app)),
         RunEvent::Exit => {

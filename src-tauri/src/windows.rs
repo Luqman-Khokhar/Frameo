@@ -9,6 +9,7 @@ use tauri_plugin_opener::OpenerExt;
 
 const BRIDGE_EDITOR: &str = include_str!("../bridge/editor.js");
 const BRIDGE_TRIM: &str = include_str!("../bridge/trim.js");
+const BRIDGE_ONBOARD: &str = include_str!("../bridge/onboard.js");
 const MAX_IMG: usize = 100 * 1024 * 1024;
 
 fn work_area(app: &AppHandle) -> (f64, f64, f64, f64) {
@@ -184,4 +185,23 @@ pub async fn trim_call(app: &AppHandle, ch: &str, a: Value) -> Value {
         "trim:close" => { trim_cancel(); if let Some(w) = app.get_webview_window("trim") { let _ = w.destroy(); } Value::Null }
         _ => json!({ "error": "unknown" }),
     }
+}
+
+/* ---------------- first-run welcome tour (port of src/onboarding.js) ---------------- */
+/* Closing it, finished or skipped, marks the tour seen and opens the main window (see main.rs Destroyed handler). */
+pub fn open_onboard(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("onboard") { let _ = w.show(); let _ = w.set_focus(); return; }
+    let (x, y, ww, wh) = work_area(app);
+    let (w, h) = (880f64.min(ww - 48.0), 600f64.min(wh - 48.0));
+    let bg = if settings::get_str("theme") == "dark" { tauri::window::Color(0x19, 0x19, 0x18, 0xFF) } else { tauri::window::Color(0xF4, 0xF3, 0xF0, 0xFF) };
+    let r = WebviewWindowBuilder::new(app, "onboard", WebviewUrl::App("onboard/onboard.html".into()))
+        .title("Welcome to Frameo").icon(tray::window_icon()).map(|b| b.inner_size(w, h).position(x + (ww - w) / 2.0, y + (wh - h) / 2.0)
+        .decorations(false).maximizable(false).background_color(bg).initialization_script(BRIDGE_ONBOARD)
+        .on_page_load(move |wv, p| if p.event() == PageLoadEvent::Finished { crate::lock_size(&wv.as_ref().window(), w, h) })
+        .build());
+    if let Ok(Ok(win)) = r { crate::lock_size(&win.as_ref().window(), w, h); }
+}
+pub fn onboard_init(gesture: &str) -> Value {
+    let s = settings::load();
+    json!({ "theme": s["theme"], "keys": s["keys"], "tapShot": s["tapShot"], "gesture": gesture })
 }

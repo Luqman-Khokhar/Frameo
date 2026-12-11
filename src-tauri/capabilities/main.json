@@ -9,7 +9,8 @@
     "trim",
     "editor",
     "live",
-    "livetext"
+    "livetext",
+    "onboard"
   ],
   "permissions": [
     "core:event:default",
