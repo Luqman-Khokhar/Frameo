@@ -6,15 +6,15 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
         with:
-          node-version: 22
-          cache: npm
+          workspaces: src-tauri
       - name: System packages
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg xvfb pulseaudio-utils build-essential libx11-dev libgbm1 libnss3 libasound2t64 libgtk-3-0t64
-      - run: npm ci
-      - run: npm run build:native
-      - run: npm test
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg pulseaudio-utils build-essential libx11-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+      - run: make -C native
+      - run: cargo test
+        working-directory: src-tauri

@@ -4,7 +4,9 @@
   "version": "0.6.0",
   "identifier": "app.frameo.desktop",
   "build": {
-    "frontendDist": "../src/renderer"
+    "frontendDist": "../src/renderer",
+    "beforeBuildCommand": "make -C native",
+    "beforeDevCommand": "make -C native"
   },
   "app": {
     "withGlobalTauri": true,

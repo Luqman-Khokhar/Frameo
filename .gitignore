@@ -12,5 +12,3 @@ native/xcap
 CLAUDE.local.md
 src-tauri/target/
 src-tauri/gen/
-tauri-spike/src-tauri/target/
-tauri-spike/src-tauri/gen/
