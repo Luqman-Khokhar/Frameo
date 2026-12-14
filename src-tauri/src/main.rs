@@ -65,6 +65,15 @@ pub fn show_entry(app: &AppHandle) {
     }
     let _ = show_main(app);
 }
+/* Quit (tray menu): app.exit() cannot be held back from ExitRequested, so a recording is stopped and saved here, before exiting. */
+pub fn quit(app: &AppHandle) {
+    tray::QUITTING.store(true, Ordering::SeqCst);
+    if let Some(c) = app.state::<AppState>().compress_job.lock().unwrap().as_ref() { c.cancel(); }
+    windows::trim_cancel();
+    if !recorder::active() || QUIT_STOPPED.swap(true, Ordering::SeqCst) { return app.exit(0); }
+    let a = app.clone();
+    tauri::async_runtime::spawn(async move { recording::stop(&a).await; a.exit(0); });
+}
 pub fn show_main(app: &AppHandle) -> tauri::Result<()> {
     if let Some(w) = app.get_webview_window("main") { w.show()?; w.unminimize()?; return w.set_focus(); }
     allow_assets(app);
@@ -367,15 +376,10 @@ fn main() {
             api.prevent_close();
             if let Some(w) = app.get_webview_window("main") { let _ = w.hide(); }
         }
-        // Quitting mid-recording must not lose the recording: stop + save first, then quit.
-        RunEvent::ExitRequested { api, .. } if recorder::active() && !QUIT_STOPPED.swap(true, Ordering::SeqCst) => {
-            api.prevent_exit();
-            tray::QUITTING.store(true, Ordering::SeqCst);
-            if let Some(c) = app.state::<AppState>().compress_job.lock().unwrap().as_ref() { c.cancel(); }
-            windows::trim_cancel();
-            let a = app.clone();
-            tauri::async_runtime::spawn(async move { recording::stop(&a).await; a.exit(0); });
-        }
+        // Last window closed with the tray off, mid-recording: stop + save first, then quit.
+        RunEvent::ExitRequested { code: None, api, .. } if recorder::active() && !QUIT_STOPPED.load(Ordering::SeqCst) => { api.prevent_exit(); quit(app); }
+        // Saving on quit closes the toolbar, the last window: wait for quit() to finish and call exit itself.
+        RunEvent::ExitRequested { code: None, api, .. } if QUIT_STOPPED.load(Ordering::SeqCst) => api.prevent_exit(),
         // Last window gone: stay alive in the tray unless Quit was chosen or the tray setting is off.
         RunEvent::ExitRequested { code: None, api, .. } if !tray::QUITTING.load(Ordering::SeqCst) && settings::load()["tray"] == true => api.prevent_exit(),
         RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == "overlay" => actions::overlay_done(app, None),

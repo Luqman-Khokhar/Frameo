@@ -66,7 +66,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             "pause" => actions::pause_resume(app),
             "stop" => actions::stop(app),
             "open" => crate::show_entry(app),
-            "quit" => { QUITTING.store(true, Ordering::SeqCst); app.exit(0); }
+            "quit" => crate::quit(app),
             _ => {}
         })
         .build(app)?;
