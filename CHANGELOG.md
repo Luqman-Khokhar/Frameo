@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0 (2026-12-15)
+- Frameo now runs on Tauri (Rust + the system WebKitGTK) instead of Electron. Same features and settings file. Installed size drops from about 275 MB to 8.5 MB (3.2 MB .deb) and idle memory from about 246 MB to 173 MB.
+- New: an AppImage build (about 149 MB, bundles WebKit and GStreamer) next to the .deb.
+- New: first-run tour; touchpad-tap screenshots with a green dot in the tray icon when one is saved.
+- Fixed: if the screen capture helper dies mid-recording, Frameo now stops and saves what was captured instead of recording a frozen picture over live audio.
+- Fixed: quitting from the tray during a recording saves the video first.
+- Fixed: live drawing no longer drifts down from where you draw.
+- Fixed: audio level meters work for microphone, system audio and speaker output.
+- Removed: Node/npm tooling and the Electron end-to-end tests. `cargo test` covers the compress, trim and split engines; capture is checked by hand on a real X11 desktop.
+
 ## 0.4.0 (2026-11-26)
 - Trim & split videos: a new editor window with a video preview and a timeline. **Split** keeps one selected part; **Trim** removes one or more marked parts and joins the rest. Lossless and near-instant by default (cuts start on keyframes, roughly every 2 s for Frameo recordings); a Frame-accurate switch re-encodes for exact cut points. The original is never changed. Open it from the recording preview, the scissors icon on each recording in Recent, or "Trim a video…" for any video file. Keyboard: Space play/pause, arrows step a frame, I/O set start/end, R add a part, Delete remove it.
 - One-click screenshot while recording: a camera button on the recording toolbar saves a screenshot of the recorded area instantly and silently (no preview, no notification, nothing drawn into the video); the button shows a green tick. The screenshot shortcut during a recording is silent too.
