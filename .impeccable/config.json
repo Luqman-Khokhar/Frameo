@@ -32,6 +32,15 @@
         ],
         "createdAt": "2026-11-25T10:46:51.790Z",
         "reason": "user confirmed: cream/olive/amber/charcoal is the app identity"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "src/renderer/trim/trim.html"
+        ],
+        "createdAt": "2026-12-10T16:55:20.644Z",
+        "reason": "Claude triage: .segwrap is a segmented-control track (2px inset by design, shared with main window); its buttons carry their own padding"
       }
     ]
   }

@@ -1,6 +1,6 @@
 # Frameo for Linux Mint
 
-Offline screenshot and screen-recording app (Electron) for Linux Mint (Cinnamon on X11). Warm cream, olive and amber UI with light and dark themes. Its own windows never appear in your captures.
+Offline screenshot and screen-recording app (Tauri) for Linux Mint (Cinnamon on X11). Warm cream, olive and amber UI with light and dark themes. Its own windows never appear in your captures.
 
 ## Features
 - **Screenshots:** full screen, region (drag, move, resize, ratio presets) or an exact custom size. PNG, JPG or WebP.
@@ -14,29 +14,27 @@ Offline screenshot and screen-recording app (Electron) for Linux Mint (Cinnamon 
 
 ## Requirements (Linux Mint, Cinnamon on X11)
 ```
-sudo apt install ffmpeg pulseaudio-utils build-essential libx11-dev nodejs npm
+sudo apt install ffmpeg pulseaudio-utils build-essential libx11-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf
 ```
-Node 18+ is needed (use NodeSource or nvm if your repo version is older).
+Rust (stable, via rustup) and the Tauri CLI (`cargo install tauri-cli --version "^2"`) are needed.
 
 ## Run
 ```
-npm install
-npm run build:native   # compiles native/xcap (the X11 capture helper)
-npm start
+make -C native         # compiles native/xcap (the X11 capture helper)
+cd src-tauri && cargo run
 ```
 
 ## Test
 ```
-npm test               # unit tests + Electron tests (uses xvfb-run when there is no display)
-npm run test:real      # end-to-end on your real X11 desktop with real audio devices (briefly shows Frameo windows)
+cd src-tauri && cargo test   # compress, trim and split engines on a generated clip (needs ffmpeg)
 ```
 
 ## Package (.deb and AppImage)
 ```
-npm run dist           # output in dist/
-sudo apt install ./dist/frameo_*.deb
+cd src-tauri && cargo tauri build   # output in src-tauri/target/release/bundle/
+sudo apt install ./src-tauri/target/release/bundle/deb/Frameo_*.deb
 ```
-The .deb pulls in ffmpeg and pulseaudio-utils. The AppImage does not bundle them: install `ffmpeg` and `pulseaudio-utils` on the system first.
+The .deb pulls in ffmpeg, pulseaudio-utils and the WebKitGTK runtime. The AppImage does not bundle ffmpeg or pulseaudio-utils: install them on the system first.
 
 ## Compress videos
 When a recording finishes, the preview offers one-click Medium and Low buttons with the estimated size. You can also use the compress icon on any recording in Recent, or "Compress a video…" (or drop a video onto the window), and choose Original, Medium (about half the size) or Low (about a fifth). A copy named `… (medium).mp4` or `… (low).mp4` is saved to Downloads (changeable in Settings → Capture). A video you just recorded is replaced by the compressed one (the original goes to Trash); other videos are never changed.
@@ -57,7 +55,7 @@ Frameo grabs the X root window, then rebuilds the pixels under its own windows f
 
 ## Limits (stated plainly)
 - **Wayland is unsupported.** Choose the Cinnamon (X11) session at login. Frameo shows a banner and blocks capture on Wayland. Windows and macOS are not supported either (the capture helper and audio handling are X11 and PulseAudio specific).
-- Verified on Linux Mint 22 (Cinnamon, X11) with `npm run test:real`: screenshots, recording with audio, toolbar exclusion, live drawing, the editor and the toolbar screenshot button. The multi-screen picker is tested by splitting one real screen into two logical displays; it has not yet been tried with a physical second monitor.
+- Verified on Linux Mint 22 (Cinnamon, X11) on the real desktop: screenshots, recording with audio, toolbar exclusion, live drawing, the editor and the toolbar screenshot button. The multi-screen picker is tested by splitting one real screen into two logical displays; it has not yet been tried with a physical second monitor.
 - Cinnamon panel and menus are drawn by the shell; they can appear in captures differently from normal windows.
 - Window fade-out animations need about 450 ms to finish before screenshots.
 - A screenshot taken during a recording reuses that recording's clean base snapshot.
