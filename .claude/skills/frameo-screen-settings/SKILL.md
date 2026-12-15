@@ -1,6 +1,6 @@
 ---
 name: frameo-screen-settings
-description: Settings screen of Frameo with tabs General, Capture, Audio, Shortcuts. Use when editing settingsHtml/defDims in src/renderer/app.js or changing settings keys in src/settings.js.
+description: Settings screen of Frameo with tabs General, Capture, Audio, Shortcuts. Use when editing settingsHtml/defDims in src/renderer/app.js or changing settings keys in src-tauri/src/settings.rs.
 ---
 
 # Settings screen
@@ -20,4 +20,4 @@ Microphone device list (`mic`), speaker output device list (`sink`), explanation
 Four rows: shotFull, shotRegion, rec, pause. "Change" enters capture mode (`S.editKey`); next keydown with at least one modifier saves `keys.<id>`. Esc cancels. If `failedKeys` returned, note says shortcut is taken.
 
 ## Wiring
-Generic controls: `data-act=toggle` (booleans), `data-act=set data-k data-v` (value; numeric strings become numbers), `data-range` inputs, `data-d="shot.w"` inputs. All persist through `api.saveSettings(patch)` -> `settings:save` in main.js -> `settings.save` (shallow merge for shot/rec/audio/keys). New setting: add to DEFAULTS in settings.js, add control here, consume in main.js/capture.js. Side effects live in the `settings:save` handler (autostart, re-register keys).
+Generic controls: `data-act=toggle` (booleans), `data-act=set data-k data-v` (value; numeric strings become numbers), `data-range` inputs, `data-d="shot.w"` inputs. All persist through `api.saveSettings(patch)` -> `settings:save` in src-tauri/src/main.rs -> `settings::save` (shallow merge for shot/rec/audio/keys). New setting: add to `defaults()` and the `sanitize` schema in settings.rs, add a control here, consume it in the Rust modules. Side effects live in the `settings:save` handler (autostart, re-register keys, touchpad gesture). General tab also has a Welcome tour button (`onboard:open`).

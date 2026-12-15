@@ -3,71 +3,59 @@ name: frameo-linux-build
 description: Build, verify, install and troubleshoot Frameo release packages (.deb and AppImage) for Linux Mint. Use when asked to make a new build, package, release, version bump, or install the latest build.
 ---
 
-# Linux Mint build (verified on Node 22 / npm 10, electron 33, electron-builder 25)
+# Linux Mint build (Tauri 2, tauri-cli 2.13)
 
-Targets: `.deb` (preferred) and `AppImage`, x64, X11 only. Output goes to `dist/` (gitignored, never commit).
+Targets: `.deb` (preferred, ~3 MB) and `AppImage` (~80 MB, bundles WebKit), x64, X11 only. Output goes to `src-tauri/target/release/bundle/` (gitignored, never commit).
 
 ## 1. Pre-flight
 ```
 cd ~/Projects/frameo-linux
 git status --short          # must be clean; commit work first
 git pull
-npm install
-sudo apt install ffmpeg pulseaudio-utils build-essential libx11-dev   # build + runtime deps, once
+sudo apt install ffmpeg pulseaudio-utils build-essential libx11-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf   # once
+cd src-tauri && cargo test  # compress/trim/split engines, ~15 s, must pass
 ```
-Run checks before packaging:
-```
-node test/compress.js       # compression engine, ~2 min, must print ALL PASS
-```
-Optional app smoke test (needs an X server; no `xvfb-run` on this machine, use Xephyr):
-```
-Xephyr :99 -screen 1280x800 -ac &
-DISPLAY=:99 npx electron --no-sandbox --disable-gpu --user-data-dir=/tmp/frameo-ud test/smoke.js
-```
-`--user-data-dir` matters: without it the single-instance lock quits the test when a real Frameo is running.
 
 ## 2. Version
-Bump so installs upgrade cleanly (same version needs `--reinstall`):
+Bump so installs upgrade cleanly (same version needs `--reinstall`). Edit `version` in BOTH `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then:
 ```
-npm version 0.2.0 --no-git-tag-version   # edits package.json + package-lock.json
-git commit -am "chore: bump version to 0.2.0"
+git commit -am "chore: bump version to 0.7.0"
 ```
-Use semver: patch = fixes, minor = new feature (e.g. compress was minor).
+Use semver: patch = fixes, minor = new feature.
 
 ## 3. Build
 ```
-npm run dist       # = build:native (make -C native) + electron-builder --linux deb AppImage
+cd src-tauri && cargo tauri build                   # deb + AppImage
+cd src-tauri && cargo tauri build --bundles deb     # deb only
 ```
-First run downloads Electron (~100 MB zip, cached in ~/.cache/electron) and electron-builder helpers, so it needs internet; later runs take 1-2 min. Output:
-- `dist/frameo_<version>_amd64.deb` (~72 MB)
-- `dist/Frameo-<version>.AppImage` (~103 MB)
-- `dist/linux-unpacked/` (raw app folder, for quick manual testing)
+`beforeBuildCommand` runs `make -C native` so the capture helper is always fresh. Release build is LTO (6-9 min). First run downloads the GStreamer asset plugin (needed for video playback) and AppImage tooling, so it needs internet. Output:
+- `target/release/bundle/deb/Frameo_<version>_amd64.deb`
+- `target/release/bundle/appimage/Frameo_<version>_amd64.AppImage`
 
 ## 4. Verify the artifacts
 ```
-dpkg -I dist/frameo_*.deb                      # Maintainer set, Depends: ffmpeg, pulseaudio-utils, libx11-6
-dpkg -c dist/frameo_*.deb | grep -E "xcap|app.asar|frameo.desktop"
-ls -la dist/linux-unpacked/resources/bin/xcap  # must exist and be executable
-npx asar list dist/linux-unpacked/resources/app.asar | grep -E "compress.js|main.js"
+dpkg -I src-tauri/target/release/bundle/deb/Frameo_*.deb   # Depends: ffmpeg, pulseaudio-utils, libx11-6 + webkit2gtk/gtk/appindicator
+dpkg -c src-tauri/target/release/bundle/deb/Frameo_*.deb | grep -E "bin/frameo|bin/xcap|libgsttauriasset|Frameo.desktop"
 ```
-Packaged capture helper lives at `/opt/Frameo/resources/bin/xcap` (`system.helperPath` reads `process.resourcesPath/bin/xcap` when packaged). If xcap is missing the app shows "Capture helper not built".
+The packaged capture helper is `/usr/lib/Frameo/bin/xcap` (`system::helper_path` reads the resource dir). If it is missing the app shows "Capture helper not built". Tray icons and window icons are embedded in the binary (`include_bytes!` of `assets/*.png`), so a release binary must be rebuilt after changing them.
 
 ## 5. Install / upgrade / remove
 ```
-pkill ffmpeg; pkill frameo                     # stop old instance and any stuck encoder
-sudo apt install ./dist/frameo_<version>_amd64.deb
-sudo apt install --reinstall ./dist/frameo_*.deb   # when version is unchanged
-sudo apt remove frameo                         # uninstall
+pkill ffmpeg                                   # stuck encoder, if any
+sudo apt install ./src-tauri/target/release/bundle/deb/Frameo_<version>_amd64.deb
+sudo apt install --reinstall ./src-tauri/target/release/bundle/deb/Frameo_*.deb   # unchanged version
+sudo apt remove frameo
 ```
-AppImage: `chmod +x dist/Frameo-*.AppImage && ./dist/Frameo-*.AppImage`. If it will not start, install FUSE (`libfuse2`, `libfuse2t64` on Mint 22) and try `--no-sandbox` (Ubuntu 24.04 based releases restrict user namespaces; the .deb installs the sandbox helper with correct permissions, so prefer the .deb).
+Installing does NOT restart a running Frameo: closing the window only hides it in the tray, so choose Quit from the tray menu (or `kill <pid>`), then open Frameo again. Confirm the new build is the one running by comparing `ps -o lstart= -p <pid>` with the install time.
+AppImage: `chmod +x Frameo_*.AppImage && ./Frameo_*.AppImage`. It does not bundle ffmpeg or pulseaudio-utils.
 After upgrading, toggle "Launch at login" off and on once so the autostart entry points at the new binary. User must log into the Cinnamon (X11) session.
 
 ## 6. Troubleshooting
-- `Please specify author 'email'`: package.json `author` must be an object with name and email (set to Luqman Khokhar). Required for the .deb maintainer field.
+- AppImage fails with `patchelf not found`: `sudo apt install patchelf`.
 - `xcap.c` compile errors or `X11/Xlib.h` missing: `sudo apt install libx11-dev build-essential`.
-- `downloading ... failed`: first build needs internet; retry, or clear a corrupt cache in ~/.cache/electron and ~/.cache/electron-builder.
-- Build seems stuck on a changed file list: delete `dist/` and rebuild (`rm -rf dist`).
-- Package too big: `files` in package.json limits app contents to src, assets, package.json; the size is mostly the Electron runtime.
+- `downloading ... failed`: the first bundle needs internet; retry.
+- Video does not play in the preview/trimmer: only the bundled build has the asset plugin; debug builds cannot play video.
+- Meters flat right after install/launch: the PipeWire connection can time out at startup; relaunch.
 
 ## 7. After the build
-Do not commit `dist/`. Tagging (`git tag v0.2.0`), pushing, or uploading a GitHub release are outward-facing: ask the user first. Git identity and one-line commit rules are in the personal git-commit skill.
+Do not commit build output. Tagging (`git tag v0.7.0`), pushing, or uploading a GitHub release are outward-facing: ask the user first. Git identity and one-line commit rules are in the personal git-commit skill.

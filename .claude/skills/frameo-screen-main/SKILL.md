@@ -5,7 +5,7 @@ description: Main window screen of Frameo (480x690 frameless): titlebar, banners
 
 # Main window
 
-Files: `src/renderer/index.html` (shell: .titlebar, #banners, #view, #status, #preview, #toast), `app.js` (string-template render into #view), `style.css`. Window made in `createMain()` in main.js: 480x690, frameless, non-resizable, hides to tray on close when `settings.tray`.
+Files: `src/renderer/index.html` (shell: .titlebar, #banners, #view, #status, #preview, #toast), `app.js` (string-template render into #view), `style.css`. Window made by `show_main()` in src-tauri/src/main.rs: 480x690, frameless, size pinned by `lock_size` (GTK otherwise adds a phantom 32 px titlebar to frameless fixed-size windows), hides to tray on close when `settings.tray`. `window.frameo` is provided by `src-tauri/bridge/main.js` (Tauri `call` channel); titlebar drag = bridge mousedown on `.titlebar` -> `win:drag` (WM move).
 
 ## Layout (top to bottom)
 1. Titlebar: logo, "Frameo", settings button (`data-act=settings`), minimize/close (`min`/`close`). Drag region; buttons use `.nodrag`.
