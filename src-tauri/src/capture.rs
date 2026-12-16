@@ -112,6 +112,31 @@ pub async fn grab_once(app: &AppHandle, rect: Option<Rect>, base: Option<&Path>,
     Ok(Geo { x: n[0], y: n[1], w: n[2], h: n[3], sw: n[4], sh: n[5] })
 }
 
+/* Raw frame of one display, taken before the region overlay opens: what the user draws on is what gets saved. */
+pub async fn freeze(app: &AppHandle, rect: Rect) -> Result<(Vec<u8>, Geo), String> {
+    let raw = tmp("freeze.raw");
+    let res = async { let g = grab_once(app, Some(rect), None, &raw, None).await?; Ok((fs::read(&raw).map_err(|e| e.to_string())?, g)) }.await;
+    let _ = fs::remove_file(&raw);
+    res
+}
+/* Save a PNG the overlay rendered, in the screenshot format and naming. */
+pub async fn save_png(data: &[u8], dir: &Path, fmt: &str) -> Result<PathBuf, String> {
+    if !data.starts_with(b"\x89PNG") { return Err("the annotated image could not be rendered".into()); }
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let file = unique_path(dir, &format!("Screenshot {}", stamp()), fmt);
+    if fmt == "png" { fs::write(&file, data).map_err(|e| e.to_string())?; return Ok(file); }
+    let png = tmp("shot.png");
+    fs::write(&png, data).map_err(|e| e.to_string())?;
+    let mut args: Vec<String> = ["-y", "-loglevel", "error", "-i"].iter().map(|s| s.to_string()).collect();
+    args.push(png.to_string_lossy().into_owned());
+    if fmt == "jpg" { args.extend(["-q:v".into(), "2".into()]); }
+    if fmt == "webp" { args.extend(["-quality".into(), "92".into()]); }
+    args.push(file.to_string_lossy().into_owned());
+    let res = exec("ffmpeg", &args).await;
+    let _ = fs::remove_file(&png);
+    res.map(|_| file)
+}
+
 pub async fn screenshot(app: &AppHandle, rect: Option<Rect>, dir: &Path, fmt: &str, base: Option<&Path>) -> Result<PathBuf, String> {
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let raw = tmp("shot.raw");

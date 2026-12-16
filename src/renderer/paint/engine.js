@@ -143,6 +143,7 @@
     p.canUndo = () => hi > 0;
     p.canRedo = () => hi < hist.length - 1;
     p.count = () => list.length;
+    p.flush = () => { if (raf) { cancelAnimationFrame(raf); render(); } }; // before reading the canvas directly
     p.textSize = () => textSize({ w: p.width });
     p.toBlob = (type, q) => { if (raf) { cancelAnimationFrame(raf); render(); } return new Promise((res) => canvas.toBlob(res, type || 'image/png', q)); };
 

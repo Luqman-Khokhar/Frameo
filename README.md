@@ -3,7 +3,7 @@
 Offline screenshot and screen-recording app (Tauri) for Linux Mint (Cinnamon on X11). Warm cream, olive and amber UI with light and dark themes. Its own windows never appear in your captures.
 
 ## Features
-- **Screenshots:** full screen, region (drag, move, resize, ratio presets; click a window to select it; **Mark up** opens the editor straight away) or an exact custom size. PNG, JPG or WebP. Optional 3 or 5 second delay (Settings → Capture) to open menus first.
+- **Screenshots:** full screen, region (drag, move, resize, ratio presets; click a window to select it; **Mark up** opens the editor straight away), with annotation tools beside the selection so you can draw on it and press Ctrl+S or an exact custom size. PNG, JPG or WebP. Optional 3 or 5 second delay (Settings → Capture) to open menus first.
 - **Screen recording:** MP4 or WebM, pause/resume, system audio, microphone and speaker output with live level meters, optional countdown.
 - **Floating recording toolbar** that is kept out of the video: timer, pause, stop, draw on screen, and a **one-click screenshot** button. The screenshot is saved instantly and silently (no preview, no notification, nothing drawn into the recording); the button shows a green tick.
 - **Draw on screen while recording:** pen, line, arrow, rectangle, ellipse, text and eraser; the ink stays in the video.

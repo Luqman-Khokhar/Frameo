@@ -36,6 +36,8 @@ pub struct AppState {
     pub env: Mutex<Value>,            // last system::probe(); Null until the first probe finishes
     pub busy: AtomicBool,             // a screenshot or recording start is in progress
     pub overlay: Mutex<Option<(Value, oneshot::Sender<Option<Value>>)>>, // pending region pick: init data + resolver
+    pub frozen: Mutex<Vec<u8>>,       // BGRX snapshot the region overlay shows and annotates
+    pub shot: Mutex<Option<Vec<u8>>>, // PNG the overlay rendered from it (selection + annotations)
     pub rec_base: Mutex<Option<PathBuf>>,      // clean snapshot taken before Frameo's windows were shown
     pub rec_rect: Mutex<Option<capture::Rect>>, // recorded area (physical px)
     pub rec_mode: Mutex<&'static str>,         // 'toolbar' | 'tray'
@@ -155,6 +157,19 @@ async fn editor_copy(app: AppHandle, window: WebviewWindow, request: tauri::ipc:
     Ok(windows::editor_copy(&app, data).await)
 }
 
+/* Region overlay: the frozen screen goes out, the annotated selection comes back. */
+#[tauri::command]
+fn overlay_bytes(app: AppHandle, window: WebviewWindow) -> Result<tauri::ipc::Response, String> {
+    if window.label() != "overlay" { return Err("forbidden".into()); }
+    Ok(tauri::ipc::Response::new(std::mem::take(&mut *app.state::<AppState>().frozen.lock().unwrap())))
+}
+#[tauri::command]
+fn overlay_image(app: AppHandle, window: WebviewWindow, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    if window.label() != "overlay" { return Err("forbidden".into()); }
+    *app.state::<AppState>().shot.lock().unwrap() = Some(raw(&request));
+    Ok(())
+}
+
 /* The main window may not use other windows' channels, except the two that open them. */
 pub(crate) fn main_allowed(ch: &str) -> bool {
     matches!(ch, "editor:open" | "trim:open") || !["overlay:", "toolbar:", "paint:", "trim:", "onboard:init", "onboard:done", "editor:", "live:", "livetext:"].iter().any(|p| ch.starts_with(p))
@@ -201,9 +216,11 @@ async fn call(app: AppHandle, window: WebviewWindow, ch: String, args: Vec<Value
         "region:pick" => {
             let s = settings::load();
             actions::hide_main(&app);
+            if !recorder::active() { tokio::time::sleep(std::time::Duration::from_millis(450)).await; } // gone before the screen is frozen
             let mut init = if arg(0).is_object() { arg(0) } else { json!({}) };
             for k in ["dim", "badge", "ratios"] { init[k] = s[k].clone(); }
             let res = actions::pick_region(&app, init).await;
+            if res["busy"] == true { return Ok(Value::Null); } // another capture owns the screen: leave the windows alone
             if res.is_null() { let _ = show_main(&app); } // on success the caller captures right away, so the window stays hidden
             res
         }
@@ -357,7 +374,7 @@ fn main() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![call, editor_bytes, editor_save, editor_copy])
+        .invoke_handler(tauri::generate_handler![call, editor_bytes, editor_save, editor_copy, overlay_bytes, overlay_image])
         .setup(|app| {
             let h = app.handle();
             items::sweep_thumbs();
