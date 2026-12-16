@@ -13,7 +13,7 @@ function hover(w) {
 
 function layout() {
   const r = S.rect, has = !!r;
-  $('dim').hidden = has; $('hint').hidden = has; $('sel').hidden = !has; $('ok').disabled = !has;
+  $('dim').hidden = has; $('hint').hidden = has; $('sel').hidden = !has; $('ok').disabled = !has; $('mark').disabled = !has;
   const bar = $('bar'); const bw = bar.offsetWidth || 560;
   let bx = (W() - bw) / 2, by = H() - 130;
   if (has) {
@@ -51,7 +51,7 @@ function resize(o, hd, dx, dy) {
 }
 document.addEventListener('mousedown', (e) => {
   hover(null);
-  if (e.target.closest('#bar')) return;
+  if (e.target.closest('#bar')) return e.preventDefault(); // a clicked button must not keep focus, or Enter would press it again
   const h = e.target.closest('.h'); const inSel = e.target.closest('#sel');
   const p = { x: e.clientX, y: e.clientY };
   if (S.rect && h) S.drag = { mode: 'resize', h: h.dataset.h, p0: p, o: { ...S.rect } };
@@ -81,19 +81,20 @@ document.addEventListener('mouseup', () => {
   layout();
 });
 // Blank the page and let it paint first: the compositor can keep a closing window on screen, and it would land in the shot.
-const finish = (ok) => {
+const finish = (ok, markup) => {
   document.body.style.visibility = 'hidden';
-  requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => ov.done(ok && S.rect ? { rect: S.rect, lock: S.lock, ratio: S.ratio } : null), 50)));
+  requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => ov.done(ok && S.rect ? { rect: S.rect, lock: S.lock, ratio: S.ratio, markup: !!markup } : null), 50)));
 };
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') finish(false); if (e.key === 'Enter' && S.rect) finish(true); });
-$('cancel').onclick = () => finish(false); $('ok').onclick = () => finish(true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') finish(false); if (e.key === 'Enter' && S.rect && !e.target.closest('button')) finish(true); // a focused button handles its own Enter
+  if (e.key.toLowerCase() === 'm' && S.rect && S.cfg.markup) finish(true, true); });
+$('cancel').onclick = () => finish(false); $('ok').onclick = () => finish(true); $('mark').onclick = () => finish(true, true);
 $('lock').onclick = () => { S.lock = !S.lock; if (S.lock && S.rect) S.ratio = S.rect.w / S.rect.h; layout(); };
 ov.onInit((c) => {
   S.cfg = c; scale = c.scale || 1; S.lock = !!c.lock; S.ratio = c.ratio || 16 / 9;
   document.documentElement.style.setProperty('--dim', c.dim / 100);
   const dim = 'rgba(34,35,30,' + (c.dim / 100) + ')';
   $('dim').style.background = dim; $('sel').style.boxShadow = '0 0 0 2px #F07A4A, 0 0 0 9999px ' + dim;
-  $('ok').textContent = c.confirm || 'Capture';
+  $('ok').textContent = c.confirm || 'Capture'; $('mark').hidden = !c.markup;
   if (!c.custom && (c.windows || []).length) $('hint').textContent = 'Drag to select an area, or click a window';
   if (c.size) { const w = Math.min(c.size.w / scale, W()), h = Math.min(c.size.h / scale, H()); S.rect = { x: (W() - w) / 2, y: (H() - h) / 2, w, h }; }
   const chips = $('chips'); chips.innerHTML = '';

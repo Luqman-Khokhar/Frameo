@@ -88,6 +88,7 @@ pub async fn pick_region(app: &AppHandle, mut init: Value) -> Value {
     let b = &d["bounds"];
     let (bx, by, bw, bh) = (b["x"].as_f64().unwrap_or(0.0), b["y"].as_f64().unwrap_or(0.0), b["width"].as_f64().unwrap_or(1280.0), b["height"].as_f64().unwrap_or(720.0));
     init["scale"] = json!(scale);
+    init["markup"] = json!(init["confirm"] == "Capture" && !crate::recorder::active()); // the editor can't open while recording
     init["windows"] = capture::windows(app).await.iter().filter_map(|r| { // to overlay CSS px, clipped to this display
         let (x, y) = (r.x as f64 / scale - bx, r.y as f64 / scale - by);
         let (l, t) = (x.max(0.0), y.max(0.0));
@@ -117,7 +118,7 @@ pub async fn pick_region(app: &AppHandle, mut init: Value) -> Value {
     if Rect::from_json(&res["rect"]).is_none() { return Value::Null } // all four present and finite
     let v = |k: &str| res["rect"][k].as_f64().unwrap_or(0.0); // unrounded: rounding CSS px first is off by one at scale 2
     let p = |v: f64| (v * scale).round() as i64;
-    json!({ "rect": { "x": p(bx + v("x")), "y": p(by + v("y")), "w": p(v("w")), "h": p(v("h")) }, "lock": res["lock"], "ratio": res["ratio"] })
+    json!({ "rect": { "x": p(bx + v("x")), "y": p(by + v("y")), "w": p(v("w")), "h": p(v("h")) }, "lock": res["lock"], "ratio": res["ratio"], "markup": res["markup"] })
 }
 /* Overlay window gone (Escape, Capture, or closed by the WM): resolve the pending pick. */
 pub fn overlay_done(app: &AppHandle, res: Option<Value>) {
@@ -131,7 +132,12 @@ async fn region_screenshot(app: &AppHandle) {
     if main_visible(app) && !rec_active { hide_main(app); }
     let res = pick_region(app, json!({ "mode": "shot", "rect": null, "lock": false, "ratio": 16.0 / 9.0, "dim": s["dim"], "badge": s["badge"], "ratios": s["ratios"], "confirm": "Capture" })).await;
     match Rect::from_json(&res["rect"]) {
-        Some(r) => { do_screenshot(app, Some(r), false).await; }
+        Some(r) => {
+            let shot = do_screenshot(app, Some(r), false).await;
+            if res["markup"] == true && s["editAfterShot"] != true { // editAfterShot has already opened it
+                if let Some(p) = shot["item"]["path"].as_str() { open_editor(app, p); }
+            }
+        }
         None => if !rec_active { let _ = show_main(app); },
     }
 }

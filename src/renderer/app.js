@@ -231,16 +231,17 @@ function handleResult(r, kind) {
 async function go() {
   if (S.busy || blockedReason()) return;
   const { c, src, size } = cur(), isRec = S.mode === 'rec';
-  S.banner = null; let rect = null;
+  S.banner = null; let rect = null, markup = false;
   if (src !== 'full') {
     const res = await api.pickRegion({ mode: S.mode, size, custom: src === 'custom', lock: c.lock, ratio: c.ratio, confirm: isRec ? 'Start recording' : 'Capture' });
     if (!res) return;
-    c.size[src] = { w: Math.round(res.rect.w), h: Math.round(res.rect.h) }; c.lock = res.lock; c.ratio = res.ratio; rect = res.rect;
+    c.size[src] = { w: Math.round(res.rect.w), h: Math.round(res.rect.h) }; c.lock = res.lock; c.ratio = res.ratio; rect = res.rect; markup = res.markup;
   }
   S.busy = true; render();
   const r = isRec ? await api.recStart(rect) : await api.shot(rect);
   if (r && r.cancelled) { S.busy = false; return render(); }
   handleResult(r);
+  if (markup && r && r.item && !S.st.editAfterShot) await api.annotate(r.item.path);
 }
 function setDim(axis, raw) {
   const { c, src, size } = cur(); if (!size) return;
