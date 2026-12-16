@@ -86,6 +86,18 @@ pub fn excl_args() -> Vec<String> {
 }
 pub fn region_args(r: &Rect) -> Vec<String> { vec!["--region".into(), format!("{},{},{},{}", r.x, r.y, r.w, r.h)] }
 
+/* Other applications' visible windows in physical px, bottom to top. Empty on any failure: the overlay then only drags. */
+pub async fn windows(app: &AppHandle) -> Vec<Rect> {
+    let Some(h) = system::helper_path(app) else { return Vec::new() };
+    let mut args = excl_args();
+    args.push("--list-windows".into());
+    let Ok(out) = exec(&h.to_string_lossy(), &args).await else { return Vec::new() };
+    out.lines().filter_map(|l| {
+        let n: Vec<i64> = l.split_whitespace().filter_map(|s| s.parse().ok()).collect();
+        (n.len() == 4).then(|| Rect { x: n[0], y: n[1], w: n[2], h: n[3] })
+    }).collect()
+}
+
 /* One raw frame via the helper. base = the clean snapshot taken before Frameo's windows were shown (recording only). */
 pub async fn grab_once(app: &AppHandle, rect: Option<Rect>, base: Option<&Path>, out: &Path, save_base: Option<&Path>) -> Result<Geo, String> {
     let h = system::helper_path(app).ok_or("Capture helper (xcap) is not built. Run: npm run build:native")?;
@@ -104,7 +116,7 @@ pub async fn screenshot(app: &AppHandle, rect: Option<Rect>, dir: &Path, fmt: &s
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let raw = tmp("shot.raw");
     let res = async {
-        let g = grab_once(app, rect.map(|r| r.even()), base, &raw, None).await?;
+        let g = grab_once(app, rect.map(|r| Rect { x: r.x.max(0), y: r.y.max(0), ..r }), base, &raw, None).await?;
         let file = unique_path(dir, &format!("Screenshot {}", stamp()), fmt);
         let mut args: Vec<String> = ["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr0", "-video_size"].iter().map(|s| s.to_string()).collect();
         args.extend([format!("{}x{}", g.w, g.h), "-i".into(), raw.to_string_lossy().into_owned(), "-frames:v".into(), "1".into()]);

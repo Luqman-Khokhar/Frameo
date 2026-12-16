@@ -88,6 +88,12 @@ pub async fn pick_region(app: &AppHandle, mut init: Value) -> Value {
     let b = &d["bounds"];
     let (bx, by, bw, bh) = (b["x"].as_f64().unwrap_or(0.0), b["y"].as_f64().unwrap_or(0.0), b["width"].as_f64().unwrap_or(1280.0), b["height"].as_f64().unwrap_or(720.0));
     init["scale"] = json!(scale);
+    init["windows"] = capture::windows(app).await.iter().filter_map(|r| { // to overlay CSS px, clipped to this display
+        let (x, y) = (r.x as f64 / scale - bx, r.y as f64 / scale - by);
+        let (l, t) = (x.max(0.0), y.max(0.0));
+        let (w, h) = ((x + r.w as f64 / scale).min(bw) - l, (y + r.h as f64 / scale).min(bh) - t);
+        (w >= 24.0 && h >= 24.0).then(|| json!({ "x": l, "y": t, "w": w, "h": h }))
+    }).collect();
     let (tx, rx) = tokio::sync::oneshot::channel();
     let st = app.state::<AppState>();
     if let Some((_, old)) = st.overlay.lock().unwrap().take() { let _ = old.send(None); }
@@ -108,9 +114,10 @@ pub async fn pick_region(app: &AppHandle, mut init: Value) -> Value {
     let res = rx.await.ok().flatten();
     if let Some(w) = app.get_webview_window("overlay") { let _ = w.destroy(); }
     let Some(res) = res else { return Value::Null };
-    let Some(r) = Rect::from_json(&res["rect"]) else { return Value::Null };
+    if Rect::from_json(&res["rect"]).is_none() { return Value::Null } // all four present and finite
+    let v = |k: &str| res["rect"][k].as_f64().unwrap_or(0.0); // unrounded: rounding CSS px first is off by one at scale 2
     let p = |v: f64| (v * scale).round() as i64;
-    json!({ "rect": { "x": p(bx + r.x as f64), "y": p(by + r.y as f64), "w": p(r.w as f64), "h": p(r.h as f64) }, "lock": res["lock"], "ratio": res["ratio"] })
+    json!({ "rect": { "x": p(bx + v("x")), "y": p(by + v("y")), "w": p(v("w")), "h": p(v("h")) }, "lock": res["lock"], "ratio": res["ratio"] })
 }
 /* Overlay window gone (Escape, Capture, or closed by the WM): resolve the pending pick. */
 pub fn overlay_done(app: &AppHandle, res: Option<Value>) {

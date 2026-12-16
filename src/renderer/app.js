@@ -233,7 +233,7 @@ async function go() {
   const { c, src, size } = cur(), isRec = S.mode === 'rec';
   S.banner = null; let rect = null;
   if (src !== 'full') {
-    const res = await api.pickRegion({ mode: S.mode, size, lock: c.lock, ratio: c.ratio, confirm: isRec ? 'Start recording' : 'Capture' });
+    const res = await api.pickRegion({ mode: S.mode, size, custom: src === 'custom', lock: c.lock, ratio: c.ratio, confirm: isRec ? 'Start recording' : 'Capture' });
     if (!res) return;
     c.size[src] = { w: Math.round(res.rect.w), h: Math.round(res.rect.h) }; c.lock = res.lock; c.ratio = res.ratio; rect = res.rect;
   }
