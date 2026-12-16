@@ -4,5 +4,5 @@
 .w{width:220px;height:220px;display:grid;place-items:center}
 .c{width:150px;height:150px;border-radius:50%;background:#252420;color:#F2F1EE;display:grid;place-items:center;font:600 84px system-ui,'Ubuntu',sans-serif;border:1px solid rgba(242,241,238,.16)}
 .l{position:absolute;bottom:14px;width:100%;text-align:center;font:500 13px system-ui,'Ubuntu',sans-serif;color:#F2F1EE;text-shadow:0 1px 3px rgba(0,0,0,.6)}</style></head>
-<body><div class="w"><div class="c" id="n">3</div></div><div class="l">Recording starts…</div>
-<script>tb.onCount(n=>document.getElementById('n').textContent=n)</script></body></html>
+<body><div class="w"><div class="c" id="n">3</div></div><div class="l" id="l">Recording starts…</div>
+<script>if(location.search==='?shot')document.getElementById('l').textContent='Screenshot in…';tb.onCount(n=>document.getElementById('n').textContent=n)</script></body></html>

@@ -60,3 +60,20 @@ async fn compress_and_cut() {
     assert!(matches!(r, Err(crate::ffjob::JobErr::Cancelled)));
     let _ = std::fs::remove_dir_all(f.parent().unwrap());
 }
+
+#[test]
+fn shot_delay_setting() {
+    assert_eq!(crate::settings::defaults()["shotDelay"], 0);
+    assert_eq!(crate::settings::sanitize(&json!({ "shotDelay": 5 }))["shotDelay"], 5);
+    assert_eq!(crate::settings::sanitize(&json!({ "shotDelay": 99 }))["shotDelay"], 10);
+    assert!(crate::settings::sanitize(&json!({ "shotDelay": "3" })).get("shotDelay").is_none());
+}
+
+#[test]
+fn main_window_may_call_everything_in_its_bridge() {
+    for part in include_str!("../bridge/main.js").split("inv('").skip(1) {
+        let ch = part.split('\'').next().unwrap();
+        assert!(crate::main_allowed(ch), "main window is refused '{ch}'");
+    }
+    assert!(!crate::main_allowed("editor:save") && !crate::main_allowed("trim:export"));
+}

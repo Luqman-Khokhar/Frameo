@@ -17,7 +17,7 @@ pub fn defaults() -> Value {
     json!({
         "saveDir": home().join("Pictures").join("Frameo"), "compressDir": home().join("Downloads"),
         "screen": "primary", "theme": "light", "img": "png", "vid": "mp4", "quality": "High", "fps": 30,
-        "dim": 42, "cd": 3, "editAfterShot": false, "badge": true, "ratios": true, "launch": false, "tray": true, "tapShot": 4, "onboarded": false,
+        "dim": 42, "cd": 3, "shotDelay": 0, "editAfterShot": false, "badge": true, "ratios": true, "launch": false, "tray": true, "tapShot": 4, "onboarded": false,
         "shot": { "w": 1280, "h": 720 }, "rec": { "w": 1280, "h": 720 },
         "audio": { "sys": true, "mic": false, "spk": false },
         "mic": "", "sink": "",
@@ -65,7 +65,7 @@ fn check(k: &str, v: &Value) -> Option<Value> {
         }
         "theme" => one_of(v, &["light", "dark"]), "img" => one_of(v, &["png", "jpg", "webp"]), "vid" => one_of(v, &["mp4", "webm"]),
         "quality" => one_of(v, &["Low", "Medium", "High"]),
-        "fps" => num(v, 5.0, 60.0), "dim" => num(v, 0.0, 100.0), "cd" => num(v, 0.0, 10.0),
+        "fps" => num(v, 5.0, 60.0), "dim" => num(v, 0.0, 100.0), "cd" => num(v, 0.0, 10.0), "shotDelay" => num(v, 0.0, 10.0),
         "tapShot" => v.as_f64().filter(|n| [0.0, 3.0, 4.0].contains(n)).map(|n| json!(n as i64)),
         "editAfterShot" | "badge" | "ratios" | "launch" | "tray" | "onboarded" => boolean(v),
         "shot" | "rec" => dims(v),

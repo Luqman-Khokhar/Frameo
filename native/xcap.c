@@ -14,7 +14,10 @@
  *
  * Usage:
  *   xcap --pid N [--class frameo] [--keep-title STR] [--region x,y,w,h] [--base file]
- *        [--save-base file] (--once out.raw | --stream [--fps F])
+ *        [--save-base file] (--once out.raw | --stream [--fps F] | --list-windows)
+ *
+ * --list-windows prints "x y w h" (visible edges, without shadows) for every
+ * other application's window, bottom to top, for click-to-select in the overlay.
  */
 #define _GNU_SOURCE
 #include <X11/Xlib.h>
@@ -131,6 +134,50 @@ static int list_windows(Win *out) {
   XFree(ch);
   return c;
 }
+/* Up to `max` 32-bit items of a window property; returns how many were read. */
+static int prop32(Window w, const char *name, Atom type, long *out, int max) {
+  Atom t; int f, c = 0; unsigned long n, after, i; unsigned char *d = NULL;
+  if (XGetWindowProperty(dpy, w, XInternAtom(dpy, name, False), 0, max, False, type, &t, &f, &n, &after, &d) == Success && d) {
+    if (f == 32) for (i = 0; i < n && c < max; i++) out[c++] = (long)((unsigned long *)d)[i];
+    XFree(d);
+  }
+  return c;
+}
+static int has_atom(const long *v, int n, const char *name) {
+  Atom a = XInternAtom(dpy, name, False); int i;
+  for (i = 0; i < n; i++) if ((Atom)v[i] == a) return 1;
+  return 0;
+}
+/* The application's own window inside a top-level WM frame. */
+static Window client_of(Window top) {
+  Window r, p, *ch = NULL, found = top; unsigned int n = 0, i;
+  if (has_wmstate(top)) return top;
+  if (XQueryTree(dpy, top, &r, &p, &ch, &n) && ch) {
+    for (i = 0; i < n; i++) if (has_wmstate(ch[i])) { found = ch[i]; break; }
+    XFree(ch);
+  }
+  return found;
+}
+/* What the user sees as the window: CSD apps draw shadows inside their window (_GTK_FRAME_EXTENTS, cut off);
+ * WM-decorated apps have a title bar and borders outside it (_NET_FRAME_EXTENTS, added). Both are left,right,top,bottom. */
+static void print_windows(void) {
+  static Win wins[MAXWIN];
+  int n = list_windows(wins), i;
+  for (i = 0; i < n; i++) {
+    XWindowAttributes at; Window cl, child; long v[32], e[4]; int k, x, y, w, h;
+    if (wins[i].excl || wins[i].keep || !wins[i].managed) continue;
+    cl = client_of(wins[i].id);
+    k = prop32(cl, "_NET_WM_WINDOW_TYPE", XA_ATOM, v, 32);
+    if (has_atom(v, k, "_NET_WM_WINDOW_TYPE_DESKTOP") || has_atom(v, k, "_NET_WM_WINDOW_TYPE_DOCK")) continue;
+    k = prop32(cl, "_NET_WM_STATE", XA_ATOM, v, 32);
+    if (has_atom(v, k, "_NET_WM_STATE_HIDDEN")) continue;
+    if (!XGetWindowAttributes(dpy, cl, &at) || !XTranslateCoordinates(dpy, cl, root, 0, 0, &x, &y, &child)) continue;
+    w = at.width; h = at.height;
+    if (prop32(cl, "_GTK_FRAME_EXTENTS", XA_CARDINAL, e, 4) == 4) { x += e[0]; y += e[2]; w -= e[0] + e[1]; h -= e[2] + e[3]; }
+    else if (prop32(cl, "_NET_FRAME_EXTENTS", XA_CARDINAL, e, 4) == 4) { x -= e[0]; y -= e[2]; w += e[0] + e[1]; h += e[2] + e[3]; }
+    if (w > 0 && h > 0) printf("%d %d %d %d\n", x, y, w, h);
+  }
+}
 static int intersect(Rect a, Rect b, Rect *o) {
   int x1 = a.x > b.x ? a.x : b.x, y1 = a.y > b.y ? a.y : b.y;
   int x2 = (a.x + a.w < b.x + b.w) ? a.x + a.w : b.x + b.w;
@@ -204,7 +251,7 @@ static unsigned char *read_file(const char *path, size_t want) {
 }
 int main(int argc, char **argv) {
   const char *once = NULL, *base_path = NULL, *save_base = NULL;
-  int stream = 0, fps = 30, i;
+  int stream = 0, fps = 30, list = 0, i;
   Rect region = { 0, 0, 0, 0 }; int have_region = 0;
   for (i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--pid") && i + 1 < argc) excl_pid = atol(argv[++i]);
@@ -215,9 +262,10 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--save-base") && i + 1 < argc) save_base = argv[++i];
     else if (!strcmp(argv[i], "--once") && i + 1 < argc) once = argv[++i];
     else if (!strcmp(argv[i], "--stream")) stream = 1;
+    else if (!strcmp(argv[i], "--list-windows")) list = 1;
     else if (!strcmp(argv[i], "--fps") && i + 1 < argc) fps = atoi(argv[++i]);
   }
-  if (!once && !stream && !save_base) { fprintf(stderr, "xcap: nothing to do\n"); return 2; }
+  if (!once && !stream && !save_base && !list) { fprintf(stderr, "xcap: nothing to do\n"); return 2; }
   dpy = XOpenDisplay(NULL);
   if (!dpy) { fprintf(stderr, "xcap: cannot open X display\n"); return 4; }
   XSetErrorHandler(on_xerr);
@@ -225,9 +273,11 @@ int main(int argc, char **argv) {
   scr_w = DisplayWidth(dpy, DefaultScreen(dpy)); scr_h = DisplayHeight(dpy, DefaultScreen(dpy));
   a_pid = XInternAtom(dpy, "_NET_WM_PID", False); a_wmstate = XInternAtom(dpy, "WM_STATE", False);
   a_name = XInternAtom(dpy, "_NET_WM_NAME", False); a_utf8 = XInternAtom(dpy, "UTF8_STRING", False);
+  if (list) { print_windows(); return 0; }
   if (!have_region) { region.x = 0; region.y = 0; region.w = scr_w; region.h = scr_h; }
   { Rect screen = { 0, 0, scr_w, scr_h }, c; if (!intersect(region, screen, &c)) { fprintf(stderr, "xcap: region outside screen\n"); return 2; } region = c; }
-  region.w &= ~1; region.h &= ~1; if (region.w < 2 || region.h < 2) { fprintf(stderr, "xcap: region too small\n"); return 2; }
+  if (stream) { region.w &= ~1; region.h &= ~1; } /* video encoders need even sizes; screenshots keep every pixel */
+  if (region.w < 2 || region.h < 2) { fprintf(stderr, "xcap: region too small\n"); return 2; }
   signal(SIGINT, on_sig); signal(SIGTERM, on_sig); signal(SIGPIPE, SIG_IGN);
 
   if (save_base) {
