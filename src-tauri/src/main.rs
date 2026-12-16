@@ -192,6 +192,7 @@ async fn call(app: AppHandle, window: WebviewWindow, ch: String, args: Vec<Value
         }
         "recents" => Value::Array(items::recents().await),
         "shot" => actions::do_screenshot(&app, capture::Rect::from_json(&arg(0)), false).await,
+        "region:pick" if actions::blocked(&app).is_some() => Value::Null, // e.g. a delayed shot is counting down
         "region:pick" => {
             let s = settings::load();
             actions::hide_main(&app);

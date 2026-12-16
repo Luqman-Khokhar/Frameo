@@ -42,11 +42,14 @@ async fn open_floating(app: &AppHandle, label: &str, url: &str, title: &str, x: 
     Ok(win)
 }
 
-async fn countdown(app: &AppHandle, n: u64) -> bool {
+/* shot: screenshot delay. The circle lets clicks through so menus under it can still be used. */
+pub async fn countdown(app: &AppHandle, n: u64, shot: bool) -> bool {
     let d = displays::current(app).display;
     let b = &d["bounds"];
     let (x, y) = (b["x"].as_f64().unwrap_or(0.0) + b["width"].as_f64().unwrap_or(0.0) / 2.0 - 110.0, b["y"].as_f64().unwrap_or(0.0) + b["height"].as_f64().unwrap_or(0.0) / 2.0 - 110.0);
-    if open_floating(app, "countdown", "countdown.html", "Frameo countdown", x, y, 220.0, 220.0).await.is_err() { return true; }
+    let url = if shot { "countdown.html?shot" } else { "countdown.html" };
+    let Ok(win) = open_floating(app, "countdown", url, "Frameo countdown", x, y, 220.0, 220.0).await else { return true };
+    if shot { let _ = win.set_ignore_cursor_events(true); }
     for i in (1..=n).rev() {
         let Some(w) = app.get_webview_window("countdown") else { return false }; // closed from outside = cancelled
         let _ = w.emit_to("countdown", "count", i);
@@ -166,7 +169,7 @@ pub async fn start(app: &AppHandle, rect_in: Option<Rect>) -> Value {
         crate::windows::hide_others(app);
         let rect = rect_in.or_else(|| displays::current(app).rect);
         let cd = s["cd"].as_u64().unwrap_or(0);
-        if cd > 0 { if !countdown(app, cd).await { let _ = show_main(app); crate::windows::restore_others(app); return Ok(json!({ "cancelled": true })); } }
+        if cd > 0 { if !countdown(app, cd, false).await { let _ = show_main(app); crate::windows::restore_others(app); return Ok(json!({ "cancelled": true })); } }
         else { tokio::time::sleep(Duration::from_millis(450)).await; }
         let base = capture::tmp("base.raw");
         let raw = capture::tmp("first.raw");

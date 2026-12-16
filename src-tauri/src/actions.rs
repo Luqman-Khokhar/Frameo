@@ -39,6 +39,17 @@ pub async fn do_screenshot(app: &AppHandle, rect: Option<Rect>, quiet: bool) -> 
     let was_visible = main_visible(app);
     let others = !rec_active && crate::windows::hide_others(app); // Frameo windows stay out of captures
     if (was_visible || others) && !rec_active { if was_visible { hide_main(app); } tokio::time::sleep(Duration::from_millis(450)).await; } // let the WM finish fading our windows out
+    let delay = if quiet || rec_active { 0 } else { s["shotDelay"].as_u64().unwrap_or(0) }; // touchpad tap and toolbar camera are instant
+    if delay > 0 && st.overlay.lock().unwrap().is_some() { // a selection is in progress: a countdown would make its capture fail
+        st.busy.store(false, Ordering::SeqCst);
+        return json!({ "error": "busy" });
+    }
+    if delay > 0 && !crate::recording::countdown(app, delay, true).await { // busy stays set, so a second trigger is ignored
+        st.busy.store(false, Ordering::SeqCst);
+        crate::windows::restore_others(app);
+        if was_visible { let _ = show_main(app); }
+        return json!({ "cancelled": true });
+    }
     let dir = PathBuf::from(s["saveDir"].as_str().unwrap_or_default());
     let rect = rect.or_else(|| displays::current(app).rect);
     let base = if rec_active { crate::recording::base(app) } else { None };
