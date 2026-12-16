@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.0 (2026-12-16)
+- New: annotate directly on the region overlay. Tools appear beside the selection; Ctrl+S, Enter or Save writes the file. **Mark up** (M) saves and opens the editor.
+- New: click a window in the region overlay to select it.
+- New: highlighter, numbered steps, pixelate and crop in the editor. The editor saves a copy, so the original (unpixelated) file stays in your folder.
+- New: optional 3 or 5 second screenshot delay (Settings → Capture).
+- Changed: region screenshots freeze the screen when the overlay opens; with a delay set, the countdown runs before you select.
+- Fixed: the Annotate and Trim buttons in the main window did nothing.
+- Fixed: the overlay's resize handles could appear in region screenshots.
+- Fixed: screenshots with an odd width or height lost one pixel row or column.
+
 ## 0.7.0 (2026-12-15)
 - Frameo now runs on Tauri (Rust + the system WebKitGTK) instead of Electron. Same features and settings file. Installed size drops from about 275 MB to 8.5 MB (3.2 MB .deb) and idle memory from about 246 MB to 173 MB.
 - New: an AppImage build (about 149 MB, bundles WebKit and GStreamer) next to the .deb.
