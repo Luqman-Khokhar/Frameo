@@ -1,7 +1,7 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const COLORS = ['#E5484D', '#F2C46A', '#46A758', '#3E63DD', '#8E4EC6', '#000000', '#FFFFFF', '#4A4C45']; // annotation palette = user data, not UI tokens
-const KEYS = { 1: 'pen', 2: 'line', 3: 'arrow', 4: 'rect', 5: 'ellipse', 6: 'text', 7: 'eraser' };
+const KEYS = { 1: 'pen', 2: 'line', 3: 'arrow', 4: 'rect', 5: 'ellipse', 6: 'text', 7: 'eraser', 8: 'highlight', 9: 'step', 0: 'pixelate', c: 'crop' };
 const cv = $('#cv'), wrap = $('#wrap'), stage = $('#stage'), msg = $('#msg');
 let P = null, bmp = null, mime = 'image/png', kScale = 1, tx = null, msgT = 0;
 
@@ -10,8 +10,8 @@ function fit() {
   if (!bmp) return;
   const cs = getComputedStyle(stage), r = stage.getBoundingClientRect(); // content box = rect minus padding (clientHeight would include scrollbars and padding)
   const w = r.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), h = r.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-  const s = Math.min(w / bmp.width, h / bmp.height, 1);
-  cv.style.width = Math.max(1, Math.floor(bmp.width * s)) + 'px'; cv.style.height = Math.max(1, Math.floor(bmp.height * s)) + 'px';
+  const s = Math.min(w / cv.width, h / cv.height, 1); // canvas, not bmp: crop changes its size
+  cv.style.width = Math.max(1, Math.floor(cv.width * s)) + 'px'; cv.style.height = Math.max(1, Math.floor(cv.height * s)) + 'px';
 }
 const disp = () => cv.getBoundingClientRect().width / cv.width; // css px per canvas px
 function pt(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; }
@@ -86,7 +86,7 @@ document.addEventListener('keydown', (e) => {
   if (mod && k === 'y') { e.preventDefault(); return P.redo(); }
   if (mod && k === 's') { e.preventDefault(); return out('save'); }
   if (mod && k === 'c') { e.preventDefault(); return out('copy'); }
-  if (!mod && !e.altKey && KEYS[e.key]) setTool(KEYS[e.key]);
+  if (!mod && !e.altKey && KEYS[k]) setTool(KEYS[k]);
 });
 new ResizeObserver(() => { fit(); if (tx) commitText(); }).observe(stage);
 
@@ -97,7 +97,7 @@ window.ed.onLoad(async (d) => {
   try { bmp = await createImageBitmap(new Blob([d.buf])); } catch (e) { P = null; bmp = null; return say('Could not open this image'); }
   kScale = Math.max(1, bmp.width / 1920);
   const prev = P;
-  P = Paint.create({ canvas: cv, base: bmp, onChange: sync });
+  P = Paint.create({ canvas: cv, base: bmp, onChange: () => { fit(); sync(); } }); // crop changes the canvas size
   if (prev) { P.tool = prev.tool; P.color = prev.color; }
   P.width = 6 * kScale; fit(); sync();
 });
