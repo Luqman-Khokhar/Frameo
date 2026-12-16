@@ -68,3 +68,12 @@ fn shot_delay_setting() {
     assert_eq!(crate::settings::sanitize(&json!({ "shotDelay": 99 }))["shotDelay"], 10);
     assert!(crate::settings::sanitize(&json!({ "shotDelay": "3" })).get("shotDelay").is_none());
 }
+
+#[test]
+fn main_window_may_call_everything_in_its_bridge() {
+    for part in include_str!("../bridge/main.js").split("inv('").skip(1) {
+        let ch = part.split('\'').next().unwrap();
+        assert!(crate::main_allowed(ch), "main window is refused '{ch}'");
+    }
+    assert!(!crate::main_allowed("editor:save") && !crate::main_allowed("trim:export"));
+}

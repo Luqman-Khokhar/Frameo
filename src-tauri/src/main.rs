@@ -155,10 +155,15 @@ async fn editor_copy(app: AppHandle, window: WebviewWindow, request: tauri::ipc:
     Ok(windows::editor_copy(&app, data).await)
 }
 
+/* The main window may not use other windows' channels, except the two that open them. */
+pub(crate) fn main_allowed(ch: &str) -> bool {
+    matches!(ch, "editor:open" | "trim:open") || !["overlay:", "toolbar:", "paint:", "trim:", "onboard:init", "onboard:done", "editor:", "live:", "livetext:"].iter().any(|p| ch.starts_with(p))
+}
+
 #[tauri::command]
 async fn call(app: AppHandle, window: WebviewWindow, ch: String, args: Vec<Value>) -> Result<Value, String> {
     let allowed = match window.label() {
-        "main" => !["overlay:", "toolbar:", "paint:", "trim:", "onboard:init", "onboard:done", "editor:", "live:", "livetext:"].iter().any(|p| ch.starts_with(p)),
+        "main" => main_allowed(&ch),
         "overlay" => ch.starts_with("overlay:"),
         "toolbar" => ch.starts_with("toolbar:") || ch.starts_with("paint:"),
         "trim" => ch.starts_with("trim:"),
